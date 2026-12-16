@@ -281,18 +281,27 @@ def set_loss(logits: torch.Tensor, points: torch.Tensor, lines: torch.Tensor, cl
 
 
 def total_loss(
-    model: FrontNet, x: torch.Tensor, bands: torch.Tensor, lines: torch.Tensor, classes: torch.Tensor
+    model: FrontNet,
+    x: torch.Tensor,
+    bands: torch.Tensor,
+    lines: torch.Tensor,
+    classes: torch.Tensor,
+    band_weight: float = 1.0,
 ) -> tuple[torch.Tensor, float, float]:
-    """Return the band loss plus the line loss of every decoder layer, and the two parts as floats."""
+    """Return the weighted band loss plus the line loss of every decoder layer, and the two parts as floats."""
     band_logits, sets = model(x)
     band = F.binary_cross_entropy_with_logits(band_logits, bands, pos_weight=torch.tensor(3.0, device=x.device))
     line = torch.stack([set_loss(logits, points, lines, classes) for logits, points in sets]).mean()
-    return band + line, float(band.detach()), float(line.detach())
+    return band_weight * band + line, float(band.detach()), float(line.detach())
 
 
 def train(args: argparse.Namespace) -> None:
-    """Train the network and save the weights with the lowest validation loss."""
-    device = torch.device("cuda")
+    """Train the network and save the weights with the lowest validation loss.
+
+    ``--band_weight 0`` trains the line decoder with no band loss. ``--band_input`` adds the band
+    probabilities written by the ``bands`` stage as input channels (a stand-in for FrontFinder output).
+    """
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(0)
     torch.backends.cudnn.benchmark = True
     times = np.load(args.work / "times.npy")
@@ -302,11 +311,14 @@ def train(args: argparse.Namespace) -> None:
     inputs = torch.from_numpy(np.load(args.work / "inputs.npy"))
     mean = inputs[train_index].mean(dim=(0, 2, 3), keepdim=True)
     std = inputs[train_index].std(dim=(0, 2, 3), keepdim=True)
-    inputs = ((inputs - mean) / std).to(device)
+    inputs = (inputs - mean) / std
+    if args.band_input:
+        inputs = torch.cat([inputs, torch.from_numpy(np.load(args.work / "bands_pred.npy")).float()], dim=1)
+    inputs = inputs.to(device)
     bands = torch.from_numpy(np.load(args.work / "bands.npy")).to(device)
     lines = torch.from_numpy(np.load(args.work / "lines.npy")).to(device)
     classes = torch.from_numpy(np.load(args.work / "classes.npy")).to(device)
-    model = FrontNet().to(device)
+    model = FrontNet(channels=inputs.shape[1]).to(device)
     steps = args.epochs * math.ceil(len(train_index) / args.batch)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=args.lr, total_steps=steps, pct_start=0.05)
@@ -317,7 +329,9 @@ def train(args: argparse.Namespace) -> None:
         sums = np.zeros(2)
         order = torch.from_numpy(np.random.default_rng(epoch).permutation(train_index))
         for batch in order.split(args.batch):
-            loss, band, line = total_loss(model, inputs[batch], bands[batch].float(), lines[batch], classes[batch])
+            loss, band, line = total_loss(
+                model, inputs[batch], bands[batch].float(), lines[batch], classes[batch], args.band_weight
+            )
             optimizer.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -340,10 +354,60 @@ def train(args: argparse.Namespace) -> None:
         }
         log.append(row)
         print(json.dumps(row), flush=True)
-        if row["val_band"] + row["val_line"] < best:
-            best = row["val_band"] + row["val_line"]
+        if args.band_weight * row["val_band"] + row["val_line"] < best:
+            best = args.band_weight * row["val_band"] + row["val_line"]
             torch.save({"model": model.state_dict(), "mean": mean, "std": std, "epoch": epoch}, args.out / "model.pt")
         (args.out / "train_log.json").write_text(json.dumps(log, indent=1))
+
+
+def load_model(out: pathlib.Path) -> tuple[FrontNet, dict]:
+    """Load the saved network and its input statistics onto the GPU, or the CPU when there is no GPU."""
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    saved = torch.load(out / "model.pt", map_location=device)
+    model = FrontNet(channels=saved["model"]["stem.0.weight"].shape[1]).to(device)
+    model.load_state_dict(saved["model"])
+    return model.eval(), saved
+
+
+def predict(
+    model: FrontNet, saved: dict, raw: np.ndarray, band_input: np.ndarray | None, index: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Run the network on some analyses.
+
+    Args:
+        model: The network.
+        saved: Its checkpoint, with the mean and standard deviation of the input fields.
+        raw: Input fields of every analysis, not standardized.
+        band_input: Band probabilities to add as input channels, or None when the network takes none.
+        index: Which analyses to run.
+
+    Returns:
+        Band probabilities, and the class logits and points of the last decoder layer.
+    """
+    mean, std = saved["mean"], saved["std"]
+    band, logit, point = [], [], []
+    with torch.no_grad():
+        for batch in torch.from_numpy(index).split(128):
+            x = (torch.from_numpy(raw[batch.numpy()]).to(mean.device) - mean) / std
+            if band_input is not None:
+                x = torch.cat([x, torch.from_numpy(band_input[batch.numpy()]).float().to(mean.device)], dim=1)
+            band_logits, sets = model(x)
+            band.append(band_logits.sigmoid().cpu().numpy())
+            logit.append(sets[-1][0].cpu().numpy())
+            point.append(sets[-1][1].cpu().numpy())
+    return np.concatenate(band), np.concatenate(logit), np.concatenate(point)
+
+
+def write_bands(args: argparse.Namespace) -> None:
+    """Write the saved network's band probabilities for every analysis, on the input grid.
+
+    They stand in for FrontFinder output when a second network takes them as input channels.
+    """
+    model, saved = load_model(args.out)
+    raw = np.load(args.work / "inputs.npy")
+    bands, _, _ = predict(model, saved, raw, None, np.arange(len(raw)))
+    coarse = F.max_pool2d(torch.from_numpy(bands), 3, stride=2, padding=1)
+    np.save(args.work / "bands_pred.npy", coarse.numpy().astype(np.float16))
 
 
 def decoded_drawing(logits: np.ndarray, points: np.ndarray, threshold: float) -> scoring.Drawing:
@@ -487,29 +551,15 @@ def plot_cases(path: pathlib.Path, cases: list[tuple], mslp: np.ndarray) -> None
 
 def evaluate(args: argparse.Namespace) -> None:
     """Score the line decoder and the band head plus rules on the test year."""
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    saved = torch.load(args.out / "model.pt", map_location=device)
-    model = FrontNet().to(device)
-    model.load_state_dict(saved["model"])
-    model.eval()
+    model, saved = load_model(args.out)
     times = np.load(args.work / "times.npy")
     years = times.astype("datetime64[Y]").astype(int) + 1970
     raw = np.load(args.work / "inputs.npy")
     target_bands = np.load(args.work / "bands.npy")
     bulletins = load_bulletins(args.csb, [VAL_YEAR, TEST_YEAR])
 
-    def predict(index: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        band, logit, point = [], [], []
-        with torch.no_grad():
-            for batch in torch.from_numpy(index).split(128):
-                x = (torch.from_numpy(raw[batch.numpy()]).to(device) - saved["mean"].to(device)) / saved["std"].to(
-                    device
-                )
-                band_logits, sets = model(x)
-                band.append(band_logits.sigmoid().cpu().numpy())
-                logit.append(sets[-1][0].cpu().numpy())
-                point.append(sets[-1][1].cpu().numpy())
-        return np.concatenate(band), np.concatenate(logit), np.concatenate(point)
+    def predict_index(index: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        return predict(model, saved, raw, None, index)
 
     def rule_drawings(index: np.ndarray, bands: np.ndarray, threshold: float) -> list[scoring.Drawing]:
         jobs = []
@@ -525,7 +575,7 @@ def evaluate(args: argparse.Namespace) -> None:
 
     # Pick each method's threshold on part of the validation year, by line F1.
     val_index = np.flatnonzero(years == VAL_YEAR)[::8][: args.limit]
-    val_bands, val_logits, val_points = predict(val_index)
+    val_bands, val_logits, val_points = predict_index(val_index)
     val_analyst = analyst(val_index)
     tuning = {"decoder": {}, "rules": {}}
     for threshold in (0.3, 0.4, 0.5, 0.6, 0.7):
@@ -538,7 +588,7 @@ def evaluate(args: argparse.Namespace) -> None:
     rule_threshold = max(tuning["rules"], key=lambda t: tuning["rules"][t])
 
     test_index = np.flatnonzero(years == TEST_YEAR)[: args.limit]
-    bands, logits, points = predict(test_index)
+    bands, logits, points = predict_index(test_index)
     test_analyst = analyst(test_index)
     decoded = [decoded_drawing(lg, pt, decoder_threshold) for lg, pt in zip(logits, points, strict=True)]
     ruled = rule_drawings(test_index, bands, rule_threshold)
@@ -569,10 +619,50 @@ def evaluate(args: argparse.Namespace) -> None:
     plot_cases(args.out / "cases.png", cases, raw[test_index[picks], MSLP])
 
 
+def evaluate_lines(args: argparse.Namespace) -> None:
+    """Score only the line decoder of a saved network on the test year. It compares training variants."""
+    model, saved = load_model(args.out)
+    times = np.load(args.work / "times.npy")
+    years = times.astype("datetime64[Y]").astype(int) + 1970
+    raw = np.load(args.work / "inputs.npy")
+    takes_bands = saved["model"]["stem.0.weight"].shape[1] > raw.shape[1]
+    band_input = np.load(args.work / "bands_pred.npy") if takes_bands else None
+    bulletins = load_bulletins(args.csb, [VAL_YEAR, TEST_YEAR])
+
+    def decoded(index: np.ndarray) -> tuple[list[list[csb.FrontLine]], np.ndarray, np.ndarray]:
+        _, logits, points = predict(model, saved, raw, band_input, index)
+        return [analyst_fronts(bulletins[t]) for t in times[index].astype("datetime64[m]")], logits, points
+
+    val_analyst, val_logits, val_points = decoded(np.flatnonzero(years == VAL_YEAR)[::8][: args.limit])
+    tuning = {
+        threshold: score_all(
+            val_analyst,
+            [decoded_drawing(lg, pt, threshold) for lg, pt in zip(val_logits, val_points, strict=True)],
+            100.0,
+        )["line_f1"]
+        for threshold in (0.3, 0.4, 0.5, 0.6, 0.7)
+    }
+    threshold = max(tuning, key=lambda t: tuning[t])
+    analyst, logits, points = decoded(np.flatnonzero(years == TEST_YEAR)[: args.limit])
+    drawings = [decoded_drawing(lg, pt, threshold) for lg, pt in zip(logits, points, strict=True)]
+    joined = [joined_drawing(d, 100.0) for d in drawings]
+    result = {
+        "analyses": len(analyst),
+        "best_epoch": saved["epoch"],
+        "takes_band_input": bool(takes_bands),
+        "threshold": threshold,
+        "line_decoder_100_150": score_all(analyst, drawings, 100.0, 100.0, 150.0),
+        "line_decoder_joined_100_150": score_all(analyst, joined, 25.0, 100.0, 150.0),
+        "line_decoder_joined_50_75": score_all(analyst, joined, 25.0, 50.0, 75.0),
+    }
+    (args.out / "metrics_lines.json").write_text(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2))
+
+
 def main() -> None:
     """Run one stage."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["build", "train", "evaluate", "rescore"])
+    parser.add_argument("stage", choices=["build", "train", "evaluate", "rescore", "bands", "evaluate_lines"])
     parser.add_argument("--csb", type=pathlib.Path)
     parser.add_argument("--era5", type=pathlib.Path)
     parser.add_argument("--work", type=pathlib.Path, required=True)
@@ -583,10 +673,20 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--limit", type=int, default=None, help="Use only the first n analyses (smoke test)")
     parser.add_argument("--workers", type=int, default=12)
+    parser.add_argument("--band_weight", type=float, default=1.0, help="Weight of the band loss in training")
+    parser.add_argument("--band_input", action="store_true", help="Add predicted bands as input channels")
     parser.add_argument("--match_km", type=float, default=100.0, help="Reach of a line match in the scores")
     parser.add_argument("--junction_radius_km", type=float, default=150.0, help="Reach of a junction in the scores")
     args = parser.parse_args()
-    {"build": build, "train": train, "evaluate": evaluate, "rescore": rescore}[args.stage](args)
+    stages = {
+        "build": build,
+        "train": train,
+        "evaluate": evaluate,
+        "rescore": rescore,
+        "bands": write_bands,
+        "evaluate_lines": evaluate_lines,
+    }
+    stages[args.stage](args)
 
 
 if __name__ == "__main__":
