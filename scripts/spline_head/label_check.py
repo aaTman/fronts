@@ -41,15 +41,21 @@ def load_bulletins(raw_dir: pathlib.Path, years: list[int]) -> dict[np.datetime6
         years: Years to keep.
 
     Returns:
-        Bulletins by valid time, in time order. Fronts with fewer than two points are dropped.
+        Bulletins by valid time, in time order. Fronts with fewer than two points are dropped, and so are
+        bulletins that do not parse.
     """
-    bulletins = {}
+    bulletins, garbled = {}, 0
     for path in sorted(raw_dir.glob("*.txt")):
         for product in csb.split_products(path.read_text()):
-            bulletin = csb.parse_bulletin(product)
+            try:
+                bulletin = csb.parse_bulletin(product)
+            except ValueError:  # a few archived bulletins are cut short or have a mistyped point
+                garbled += 1
+                continue
             if bulletin.valid_time.astype(object).year in years:
                 bulletin.fronts = [f for f in bulletin.fronts if len(f.lon) >= 2]
                 bulletins[bulletin.valid_time] = bulletin
+    print(f"Read {len(bulletins)} bulletins. Skipped {garbled} garbled ones in the archive.", flush=True)
     return dict(sorted(bulletins.items()))
 
 
@@ -199,7 +205,7 @@ def main() -> None:
     parser.add_argument("--radius_km", type=float, default=50.0)
     args = parser.parse_args()
     bulletins = load_bulletins(args.csb, args.years)
-    era5 = xr.open_mfdataset([args.era5 / f"{year}.zarr" for year in args.years], engine="zarr").load()
+    era5 = xr.concat([xr.open_zarr(args.era5 / f"{year}.zarr", chunks=None) for year in args.years], dim="time").load()
     result = {
         "settings": {k: v for k, v in vars(args).items() if k not in ("csb", "era5", "out")},
         "sizes": size_table(bulletins),

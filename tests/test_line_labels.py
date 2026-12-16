@@ -92,3 +92,49 @@ def test_find_junctions_records_a_front_that_ends_on_the_middle_of_another() -> 
     assert tee.ends == [(1, 0)]
     assert tee.through == [0]
     assert line_labels.junction_kind(tee, fronts) == "TROF on CF"
+
+
+def test_rasterize_bands_draws_each_type_on_its_own_layer_and_widens_it() -> None:
+    lat = np.arange(30.0, 50.25, 0.25)
+    lon = np.arange(250.0, 270.25, 0.25)
+    fronts = [line("CF", [(-100.0, 45.0), (-100.0, 40.0)]), line("WF", [(-100.0, 40.0), (-95.0, 40.0)])]
+    thin = line_labels.rasterize_bands(fronts, ["CF", "WF"], lat, lon, dilation=0)
+    wide = line_labels.rasterize_bands(fronts, ["CF", "WF"], lat, lon, dilation=1)
+    assert thin.shape == (2, len(lat), len(lon))
+    assert thin[0].sum() == 21 and thin[1].sum() == 21  # 5 degrees at 0.25 spacing, both ends included
+    assert thin[0][:, lon == 260.0].sum() == 21 and thin[1][lat == 40.0, :].sum() == 21
+    assert wide[0].sum() == 3 * 23
+
+
+def test_rasterize_bands_leaves_out_points_off_the_grid() -> None:
+    lat = np.arange(30.0, 50.25, 0.25)
+    lon = np.arange(250.0, 270.25, 0.25)
+    bands = line_labels.rasterize_bands([line("CF", [(-100.0, 49.0), (-100.0, 55.0)])], ["CF"], lat, lon, dilation=0)
+    assert bands[0].sum() == 5  # 49.0 to 50.0
+
+
+def test_coverage_is_the_share_of_points_near_the_reference_points() -> None:
+    lon = np.array([-100.0, -100.0, -100.0, -100.0])
+    lat = np.array([40.0, 41.0, 42.0, 43.0])
+    share = line_labels.coverage(lon, lat, np.array([-100.1, -100.1]), np.array([40.0, 41.0]), max_km=50.0)
+    assert share == 0.5
+
+
+def test_symbol_side_agrees_for_opposite_directions_with_opposite_sides() -> None:
+    south = line("CF", [(-100.0, 45.0), (-100.0, 40.0)])  # symbols on the left point east
+    lon, lat = line_labels.resample(np.array([-100.2, -100.2]), np.array([40.0, 45.0]), 50.0)  # going north
+    assert line_labels.side_agreement(lon, lat, "right", [south]) == 1.0
+    assert line_labels.side_agreement(lon, lat, "left", [south]) == 0.0
+
+
+def test_side_agreement_is_nan_with_no_analyst_front() -> None:
+    lon, lat = line_labels.resample(np.array([-100.2, -100.2]), np.array([40.0, 45.0]), 50.0)
+    assert np.isnan(line_labels.side_agreement(lon, lat, "left", []))
+
+
+def test_arms_at_counts_one_for_an_end_and_two_for_a_line_going_through() -> None:
+    through = (np.array([-100.0, -100.0, -100.0]), np.array([45.0, 40.0, 35.0]))
+    ending = (np.array([-100.1, -105.0]), np.array([40.0, 40.0]))
+    far = (np.array([-80.0, -80.0]), np.array([45.0, 40.0]))
+    assert line_labels.arms_at(-100.0, 40.0, [through, ending, far], radius_km=50.0) == 3
+    assert line_labels.arms_at(-100.0, 45.0, [through, ending, far], radius_km=50.0) == 1

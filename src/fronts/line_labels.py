@@ -217,3 +217,97 @@ def junction_kind(junction: Junction, fronts: list[FrontLine]) -> str:
     if junction.through:
         kind += " on " + "+".join(sorted(fronts[i].front_type for i in junction.through))
     return kind
+
+
+def rasterize_bands(
+    fronts: list[FrontLine], types: list[str], grid_lat: np.ndarray, grid_lon: np.ndarray, dilation: int
+) -> np.ndarray:
+    """Draw fronts onto a grid as one band per front type, the way the training labels are made.
+
+    Args:
+        fronts: Fronts of one analysis. Types not in ``types`` are left out.
+        types: Front type of each output layer.
+        grid_lat: Latitude of each row, ascending and evenly spaced.
+        grid_lon: Longitude of each column, ascending and evenly spaced, in 0 to 360.
+        dilation: How many cells each line is widened by on every side.
+
+    Returns:
+        Float array, dims (type, latitude, longitude): 1 in a band and 0 elsewhere. Bands of different
+        types may overlap where fronts meet.
+    """
+    bands = np.zeros((len(types), len(grid_lat), len(grid_lon)), dtype=bool)
+    for front in fronts:
+        if front.front_type not in types:
+            continue
+        lon, lat = resample(front.lon, front.lat, spacing_km=5.0)
+        rows = np.rint((lat - grid_lat[0]) / (grid_lat[1] - grid_lat[0])).astype(int)
+        cols = np.rint((lon % 360.0 - grid_lon[0]) / (grid_lon[1] - grid_lon[0])).astype(int)
+        inside = (rows >= 0) & (rows < len(grid_lat)) & (cols >= 0) & (cols < len(grid_lon))
+        bands[types.index(front.front_type), rows[inside], cols[inside]] = True
+    if dilation:
+        square = np.ones((1, 3, 3), dtype=bool)
+        bands = scipy.ndimage.binary_dilation(bands, structure=square, iterations=dilation)
+    return bands.astype(np.float32)
+
+
+def coverage(lon: np.ndarray, lat: np.ndarray, ref_lon: np.ndarray, ref_lat: np.ndarray, max_km: float) -> float:
+    """Return the share of points that lie within ``max_km`` of any reference point (0 with no reference)."""
+    if not len(ref_lon):
+        return 0.0
+    dist = haversine_km(lon[:, None], lat[:, None], ref_lon[None, :], ref_lat[None, :])
+    return float((dist.min(axis=1) <= max_km).mean())
+
+
+def side_agreement(
+    lon: np.ndarray, lat: np.ndarray, side: str, analyst: list[FrontLine], max_km: float = 100.0
+) -> float:
+    """Return how much of a drawn line has its symbols on the side the analyst put them.
+
+    The analyst's symbols are taken to be on the left of the analyst's point order. Each point of the drawn
+    line is compared with the nearest analyst point.
+
+    Args:
+        lon: Longitudes of the drawn line, in order.
+        lat: Latitudes of the drawn line, in order.
+        side: "left" or "right": the side of the drawn line its symbols are on.
+        analyst: Analyst fronts to compare with. Pass only fronts of the drawn line's type.
+        max_km: Points farther than this from every analyst front are not counted.
+
+    Returns:
+        Share of the counted points whose symbols face the analyst's side, or NaN if no point is counted.
+    """
+    if not analyst:
+        return float("nan")
+    dense = [resample(f.lon, f.lat, spacing_km=25.0) for f in analyst]
+    normals = [left_normals(*d) for d in dense]
+    ref_lon, ref_lat = (np.concatenate([d[k] for d in dense]) for k in (0, 1))
+    ref_east, ref_north = (np.concatenate([n[k] for n in normals]) for k in (0, 1))
+    sign = 1.0 if side == "left" else -1.0
+    east, north = left_normals(lon, lat)
+    dist = haversine_km(lon[:, None], lat[:, None], ref_lon[None, :], ref_lat[None, :])
+    nearest = dist.argmin(axis=1)
+    close = dist.min(axis=1) <= max_km
+    if not close.any():
+        return float("nan")
+    return float(((sign * (east * ref_east[nearest] + north * ref_north[nearest])) > 0)[close].mean())
+
+
+def arms_at(lon: float, lat: float, lines: list[tuple[np.ndarray, np.ndarray]], radius_km: float) -> int:
+    """Count the line arms that meet at a place.
+
+    Args:
+        lon: Longitude of the place.
+        lat: Latitude of the place.
+        lines: (longitudes, latitudes) of each line, with points closer together than ``radius_km``.
+        radius_km: How close a line must come to count.
+
+    Returns:
+        One arm for each line end within ``radius_km``, and two for each line that passes within
+        ``radius_km`` without ending there.
+    """
+    arms = 0
+    for line_lon, line_lat in lines:
+        dist = haversine_km(lon, lat, line_lon, line_lat)
+        ends = int(dist[0] <= radius_km) + int(dist[-1] <= radius_km)
+        arms += ends if ends else 2 * int(dist.min() <= radius_km)
+    return arms
