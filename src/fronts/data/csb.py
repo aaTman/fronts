@@ -10,6 +10,7 @@ Format notes: https://www.wpc.ncep.noaa.gov/basicwx/read_coded_bull.shtml
 
 import dataclasses
 import datetime
+import itertools
 import re
 
 import numpy as np
@@ -65,7 +66,7 @@ def split_products(text: str) -> list[str]:
         The text of each ``ASUS02 KWBC`` bulletin, from its header to the next header.
     """
     starts = [m.start() for m in _HEADER_RE.finditer(text)] + [len(text)]
-    products = [text[a:b] for a, b in zip(starts[:-1], starts[1:], strict=True)]
+    products = [text[a:b] for a, b in itertools.pairwise(starts)]
     return [p for p in products if p.startswith("ASUS02")]
 
 

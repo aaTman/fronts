@@ -36,6 +36,20 @@ def month_url(month: datetime.date) -> str:
     return f"{ARCHIVE_URL}?{urllib.parse.urlencode(query)}"
 
 
+def fetch(url: str, tries: int = 5) -> str:
+    """Download a URL as text. The archive drops a connection now and then, so a failed try is repeated."""
+    request = urllib.request.Request(url, headers={"User-Agent": "research-client"})
+    for attempt in range(tries):
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                return response.read().decode("ascii", errors="replace")
+        except OSError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(10.0)
+    raise AssertionError("unreachable")
+
+
 def main() -> None:
     """Download each month that is not on disk yet."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -48,9 +62,7 @@ def main() -> None:
         path = args.out / f"{month:%Y-%m}.txt"
         if path.exists():
             continue
-        request = urllib.request.Request(month_url(month), headers={"User-Agent": "research-client"})
-        with urllib.request.urlopen(request, timeout=120) as response:
-            text = response.read().decode("ascii", errors="replace")
+        text = fetch(month_url(month))
         path.write_text(text)
         print(f"{month:%Y-%m}: {text.count('ASUS02 KWBC')} high-resolution bulletins", flush=True)
         time.sleep(1.0)
