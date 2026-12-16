@@ -1,7 +1,7 @@
-"""Score drawn front lines against the analyst's lines. Shared by the oracle test and the prototype.
+"""Score drawn front lines against the analyst's lines.
 
 Every score is a pair of sums, ``<name>_hit`` and ``<name>_all``, so the sums of many analyses can be added
-and then divided:
+(``total``) and then divided (``ratios``):
 
 - ``line_recall``: analyst points with a drawn point within ``match_km``
 - ``line_precision``: drawn points with an analyst point within ``match_km``
@@ -15,6 +15,7 @@ and then divided:
 
 import collections
 import dataclasses
+from collections.abc import Iterable
 
 import numpy as np
 
@@ -22,7 +23,7 @@ from fronts import line_labels
 from fronts.data.csb import FrontLine
 
 TYPES = ["CF", "WF", "SF", "OF"]
-Counts = collections.Counter[str]
+Counts = dict[str, float]
 
 
 @dataclasses.dataclass
@@ -73,7 +74,7 @@ def score(
     Returns:
         The sums described in the module docstring.
     """
-    counts: Counts = collections.Counter()
+    counts: Counts = collections.defaultdict(float)
     a_lon, a_lat, a_type = dense_points(analyst)
     d_lon, d_lat, d_type = dense_points(drawing.sections)
     counts["line_recall_all"] = len(a_lon)
@@ -110,8 +111,17 @@ def score(
             continue
         near = [line_labels.haversine_km(junction.lon, junction.lat, j.lon, j.lat) for j in analyst_junctions]
         counts["drawn_junction_all"] += 1
-        counts["drawn_junction_hit"] += bool(near) and min(near) <= 2 * junction_radius_km
-    return counts
+        counts["drawn_junction_hit"] += float(bool(near) and min(near) <= 2 * junction_radius_km)
+    return dict(counts)
+
+
+def total(counts: Iterable[Counts]) -> Counts:
+    """Add the counts of many analyses."""
+    totals: Counts = collections.defaultdict(float)
+    for one in counts:
+        for key, value in one.items():
+            totals[key] += value
+    return dict(totals)
 
 
 def ratios(totals: Counts) -> dict[str, float]:

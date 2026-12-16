@@ -28,7 +28,7 @@ A small CNN reads ERA5 fields at 1.5 degrees over the WPC analysis area. Two hea
   front: a type and ``POINTS`` ordered points. The order follows the analyst's order, so the symbols of a
   decoded front go on its left. Training matches queries to analyst fronts one to one (Hungarian matching).
 
-Both are scored against the analyst's lines on a held-out year with ``scoring.py``. This is a toy (coarse
+Both are scored against the analyst's lines on a held-out year with ``fronts.line_scoring``. This is a toy (coarse
 input, small network, short training). It shows whether a line decoder learns order and junctions at all.
 
 Usage (run the three stages in order):
@@ -37,27 +37,31 @@ Usage (run the three stages in order):
     PYTHONPATH=src uv run scripts/spline_head/prototype.py train --work data/proto --out out/proto
     PYTHONPATH=src uv run scripts/spline_head/prototype.py evaluate --csb data/csb_raw --work data/proto \
         --out out/proto --splines_dir app_splines
+
+``evaluate`` saves every method's test drawings. ``rescore`` scores them again with other distances:
+    PYTHONPATH=src uv run scripts/spline_head/prototype.py rescore --work data/proto --out out/proto \
+        --match_km 50 --junction_radius_km 75
 """
 
 import argparse
-import collections
 import concurrent.futures
 import json
 import math
 import pathlib
+import pickle
 import sys
 import time
 
 import numpy as np
 import scipy.optimize
-import scoring
-import torch
-import torch.nn.functional as F  # noqa: N812
+import torch  # pyrefly: ignore[missing-import]
+import torch.nn.functional as F  # noqa: N812  # pyrefly: ignore[missing-import]
 import xarray as xr
-from label_check import load_bulletins, theta_e
-from torch import nn
+from label_check import load_bulletins, theta_e  # pyrefly: ignore[missing-import]
+from torch import nn  # pyrefly: ignore[missing-import]
 
 from fronts import line_labels
+from fronts import line_scoring as scoring
 from fronts.data import csb
 
 TYPES = scoring.TYPES
@@ -276,11 +280,13 @@ def set_loss(logits: torch.Tensor, points: torch.Tensor, lines: torch.Tensor, cl
     return loss
 
 
-def total_loss(model: FrontNet, x: torch.Tensor, bands: torch.Tensor, lines: torch.Tensor, classes: torch.Tensor):
+def total_loss(
+    model: FrontNet, x: torch.Tensor, bands: torch.Tensor, lines: torch.Tensor, classes: torch.Tensor
+) -> tuple[torch.Tensor, float, float]:
     """Return the band loss plus the line loss of every decoder layer, and the two parts as floats."""
     band_logits, sets = model(x)
     band = F.binary_cross_entropy_with_logits(band_logits, bands, pos_weight=torch.tensor(3.0, device=x.device))
-    line = sum(set_loss(logits, points, lines, classes) for logits, points in sets) / len(sets)
+    line = torch.stack([set_loss(logits, points, lines, classes) for logits, points in sets]).mean()
     return band + line, float(band.detach()), float(line.detach())
 
 
@@ -355,7 +361,7 @@ def rule_drawing(job: tuple) -> scoring.Drawing:
     """Run the rule-based spline step on one analysis's bands. Runs in a worker process."""
     splines_dir, bands, previous_bands, fields, threshold = job
     sys.path.insert(0, splines_dir)
-    import splines
+    import splines  # pyrefly: ignore[missing-import]
 
     def dataset(values: np.ndarray) -> xr.Dataset:
         coords = {"latitude": FINE_LAT, "longitude": FINE_LON}
@@ -379,22 +385,67 @@ def rule_drawing(job: tuple) -> scoring.Drawing:
     )
 
 
-def score_all(analyst: list[list[csb.FrontLine]], drawings: list[scoring.Drawing], drawn_join_km: float) -> dict:
+def score_all(
+    analyst: list[list[csb.FrontLine]],
+    drawings: list[scoring.Drawing],
+    drawn_join_km: float,
+    match_km: float = 100.0,
+    junction_radius_km: float = 150.0,
+) -> dict:
     """Score the drawings of many analyses and return the scores and the lines drawn per analysis."""
-    totals: scoring.Counts = collections.Counter()
-    for fronts, drawing in zip(analyst, drawings, strict=True):
-        totals.update(
-            scoring.score(fronts, drawing, match_km=100.0, junction_radius_km=150.0, drawn_join_km=drawn_join_km)
-        )
+    totals = scoring.total(
+        scoring.score(fronts, drawing, match_km, junction_radius_km, drawn_join_km)
+        for fronts, drawing in zip(analyst, drawings, strict=True)
+    )
     scores = scoring.ratios(totals)
     recall, precision = scores.get("line_recall", 0.0), scores.get("line_precision", 0.0)
     scores["line_f1"] = round(2 * recall * precision / max(recall + precision, 1e-9), 4)
     scores["sections_per_analysis"] = round(sum(len(d.sections) for d in drawings) / len(drawings), 2)
-    scores["three_arm_junctions_drawn_per_analysis"] = round(totals["drawn_junction_all"] / len(drawings), 2)
+    scores["analyst_fronts_per_analysis"] = round(sum(len(a) for a in analyst) / len(analyst), 2)
+    scores["three_arm_junctions_drawn_per_analysis"] = round(totals.get("drawn_junction_all", 0.0) / len(drawings), 2)
     scores["three_arm_junctions_analyst_per_analysis"] = round(
-        (totals["triple_point_all"] + totals["other_junction_all"]) / len(drawings), 2
+        (totals.get("triple_point_all", 0.0) + totals.get("other_junction_all", 0.0)) / len(drawings), 2
     )
     return scores
+
+
+def joined_drawing(drawing: scoring.Drawing, radius_km: float) -> scoring.Drawing:
+    """Move the decoded front ends that nearly meet to shared points, as the analyst's fronts have."""
+    fronts = line_labels.join_ends(drawing.sections, radius_km)
+    return scoring.Drawing(fronts, drawing.sides, [(f.lon, f.lat) for f in fronts])
+
+
+def score_methods(saved: dict, match_km: float, junction_radius_km: float) -> dict:
+    """Score every method's test drawings with one pair of distances.
+
+    Args:
+        saved: The analyst's fronts and each method's drawings, as written by ``evaluate``.
+        match_km: How close a drawn point and an analyst point must be to count as the same front.
+        junction_radius_km: How close arms must come to a junction to count as meeting there.
+
+    Returns:
+        The scores of each method. The decoder is scored as decoded (ends within 100 km count as one place)
+        and with those ends moved to shared points (then ends must be within 25 km, as for the rules).
+    """
+    analyst, radii = saved["analyst"], (match_km, junction_radius_km)
+    joined = [joined_drawing(d, 100.0) for d in saved["line_decoder"]]
+    return {
+        "match_km": match_km,
+        "junction_radius_km": junction_radius_km,
+        "line_decoder": score_all(analyst, saved["line_decoder"], 100.0, *radii),
+        "line_decoder_joined": score_all(analyst, joined, 25.0, *radii),
+        "bands_plus_rules": score_all(analyst, saved["bands_plus_rules"], 25.0, *radii),
+        "analyst_bands_plus_rules": score_all(analyst, saved["analyst_bands_plus_rules"], 25.0, *radii),
+    }
+
+
+def rescore(args: argparse.Namespace) -> None:
+    """Score the saved test drawings again with other distances. Needs no GPU."""
+    saved = pickle.loads((args.out / "drawings.pkl").read_bytes())
+    result = score_methods(saved, args.match_km, args.junction_radius_km)
+    name = f"metrics_{args.match_km:.0f}_{args.junction_radius_km:.0f}.json"
+    (args.out / name).write_text(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2))
 
 
 def plot_cases(path: pathlib.Path, cases: list[tuple], mslp: np.ndarray) -> None:
@@ -436,7 +487,7 @@ def plot_cases(path: pathlib.Path, cases: list[tuple], mslp: np.ndarray) -> None
 
 def evaluate(args: argparse.Namespace) -> None:
     """Score the line decoder and the band head plus rules on the test year."""
-    device = torch.device("cuda")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     saved = torch.load(args.out / "model.pt", map_location=device)
     model = FrontNet().to(device)
     model.load_state_dict(saved["model"])
@@ -483,8 +534,8 @@ def evaluate(args: argparse.Namespace) -> None:
         tuning["rules"][threshold] = score_all(val_analyst, rule_drawings(val_index, val_bands, threshold), 25.0)[
             "line_f1"
         ]
-    decoder_threshold = max(tuning["decoder"], key=tuning["decoder"].get)
-    rule_threshold = max(tuning["rules"], key=tuning["rules"].get)
+    decoder_threshold = max(tuning["decoder"], key=lambda t: tuning["decoder"][t])
+    rule_threshold = max(tuning["rules"], key=lambda t: tuning["rules"][t])
 
     test_index = np.flatnonzero(years == TEST_YEAR)[: args.limit]
     bands, logits, points = predict(test_index)
@@ -492,15 +543,21 @@ def evaluate(args: argparse.Namespace) -> None:
     decoded = [decoded_drawing(lg, pt, decoder_threshold) for lg, pt in zip(logits, points, strict=True)]
     ruled = rule_drawings(test_index, bands, rule_threshold)
     perfect = rule_drawings(test_index, target_bands[test_index].astype(np.float32), 0.25)
+    drawings = {
+        "times": times[test_index],
+        "analyst": test_analyst,
+        "line_decoder": decoded,
+        "bands_plus_rules": ruled,
+        "analyst_bands_plus_rules": perfect,
+    }
+    (args.out / "drawings.pkl").write_bytes(pickle.dumps(drawings))
     result = {
         "test_year": TEST_YEAR,
         "analyses": len(test_index),
         "best_epoch": saved["epoch"],
         "parameters": sum(p.numel() for p in model.parameters()),
         "threshold_tuning_line_f1": tuning,
-        "line_decoder": score_all(test_analyst, decoded, 100.0),
-        "bands_plus_rules": score_all(test_analyst, ruled, 25.0),
-        "analyst_bands_plus_rules": score_all(test_analyst, perfect, 25.0),
+        **score_methods(drawings, args.match_km, args.junction_radius_km),
     }
     (args.out / "metrics.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
@@ -515,7 +572,7 @@ def evaluate(args: argparse.Namespace) -> None:
 def main() -> None:
     """Run one stage."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["build", "train", "evaluate"])
+    parser.add_argument("stage", choices=["build", "train", "evaluate", "rescore"])
     parser.add_argument("--csb", type=pathlib.Path)
     parser.add_argument("--era5", type=pathlib.Path)
     parser.add_argument("--work", type=pathlib.Path, required=True)
@@ -526,8 +583,10 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--limit", type=int, default=None, help="Use only the first n analyses (smoke test)")
     parser.add_argument("--workers", type=int, default=12)
+    parser.add_argument("--match_km", type=float, default=100.0, help="Reach of a line match in the scores")
+    parser.add_argument("--junction_radius_km", type=float, default=150.0, help="Reach of a junction in the scores")
     args = parser.parse_args()
-    {"build": build, "train": train, "evaluate": evaluate}[args.stage](args)
+    {"build": build, "train": train, "evaluate": evaluate, "rescore": rescore}[args.stage](args)
 
 
 if __name__ == "__main__":

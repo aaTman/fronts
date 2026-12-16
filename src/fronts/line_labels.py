@@ -202,6 +202,24 @@ def find_junctions(fronts: list[FrontLine], radius_km: float, spacing_km: float 
     return junctions
 
 
+def join_ends(fronts: list[FrontLine], radius_km: float) -> list[FrontLine]:
+    """Move front ends that nearly meet to one shared point.
+
+    Args:
+        fronts: Fronts of one analysis, each with at least two points.
+        radius_km: How close two ends must be to count as meeting.
+
+    Returns:
+        Copies of the fronts. Ends that form one junction all sit on the junction's mean point.
+    """
+    joined = [FrontLine(f.front_type, f.lon.copy(), f.lat.copy()) for f in fronts]
+    for junction in find_junctions(fronts, radius_km) if fronts else []:
+        if len(junction.ends) > 1:
+            for i, end in junction.ends:
+                joined[i].lon[end], joined[i].lat[end] = junction.lon, junction.lat
+    return joined
+
+
 def junction_kind(junction: Junction, fronts: list[FrontLine]) -> str:
     """Name a junction by the types of the fronts that meet there.
 

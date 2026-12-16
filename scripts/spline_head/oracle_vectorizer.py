@@ -19,7 +19,6 @@ Usage:
 """
 
 import argparse
-import collections
 import concurrent.futures
 import json
 import pathlib
@@ -27,11 +26,11 @@ import sys
 
 import numpy as np
 import scipy.ndimage
-import scoring
 import xarray as xr
-from label_check import load_bulletins, theta_e
+from label_check import load_bulletins, theta_e  # pyrefly: ignore[missing-import]
 
 from fronts import line_labels
+from fronts import line_scoring as scoring
 from fronts.data import csb
 
 TYPES = scoring.TYPES
@@ -76,7 +75,7 @@ def run_time(job: tuple) -> scoring.Counts:
     """Draw and score one time. Runs in a worker process."""
     splines_dir, now, before, fields, threshold, dilation, blur, junction_radius_km = job
     sys.path.insert(0, splines_dir)
-    import splines
+    import splines  # pyrefly: ignore[missing-import]
 
     config = splines.SplineConfig(threshold=threshold)
     analyst = [f for f in now.fronts if f.front_type in TYPES]
@@ -127,10 +126,8 @@ def main() -> None:
                 args.junction_radius_km,
             )
         )
-    totals: scoring.Counts = collections.Counter()
     with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
-        for counts in pool.map(run_time, jobs, chunksize=4):
-            totals.update(counts)
+        totals = scoring.total(pool.map(run_time, jobs, chunksize=4))
     result = {
         "settings": {k: v for k, v in vars(args).items() if k not in ("csb", "era5", "out", "splines_dir", "workers")},
         "analyses": len(jobs),

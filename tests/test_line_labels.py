@@ -138,3 +138,15 @@ def test_arms_at_counts_one_for_an_end_and_two_for_a_line_going_through() -> Non
     far = (np.array([-80.0, -80.0]), np.array([45.0, 40.0]))
     assert line_labels.arms_at(-100.0, 40.0, [through, ending, far], radius_km=50.0) == 3
     assert line_labels.arms_at(-100.0, 45.0, [through, ending, far], radius_km=50.0) == 1
+
+
+def test_join_ends_moves_ends_that_nearly_meet_to_one_shared_point() -> None:
+    cold = FrontLine("CF", np.array([-90.0, -92.0]), np.array([40.2, 35.0]))
+    warm = FrontLine("WF", np.array([-89.8, -85.0]), np.array([40.0, 39.0]))
+    far = FrontLine("SF", np.array([-70.0, -65.0]), np.array([30.0, 30.0]))
+    joined = line_labels.join_ends([cold, warm, far], radius_km=100.0)
+    assert (joined[0].lon[0], joined[0].lat[0]) == pytest.approx((-89.9, 40.1))
+    assert (joined[1].lon[0], joined[1].lat[0]) == pytest.approx((-89.9, 40.1))
+    assert (joined[0].lon[-1], joined[0].lat[-1]) == (-92.0, 35.0)
+    assert np.array_equal(joined[2].lon, far.lon)
+    assert cold.lon[0] == -90.0
