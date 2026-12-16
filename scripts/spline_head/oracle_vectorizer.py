@@ -135,7 +135,7 @@ def main() -> None:
         "settings": {k: v for k, v in vars(args).items() if k not in ("csb", "era5", "out", "splines_dir", "workers")},
         "analyses": len(jobs),
         "scores": scoring.ratios(totals),
-        "counts": {k: round(v, 1) for k, v in sorted(totals.items())},
+        "counts": {k: round(float(v), 1) for k, v in sorted(totals.items())},
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2))
