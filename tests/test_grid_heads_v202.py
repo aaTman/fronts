@@ -43,3 +43,24 @@ def test_summarize_gives_line_f1_of_a_perfect_drawing() -> None:
     drawing = line_scoring.Drawing(analyst, ["left"], [(analyst[0].lon, analyst[0].lat)])
     scores = gh.summarize([analyst], [drawing], drawn_join_km=25.0, match_km=50.0, junction_radius_km=75.0)
     assert scores["line_f1"] == 1.0
+
+
+def test_arrow_loss_is_zero_for_matching_arrows_and_two_for_opposite_ones_and_ignores_empty_cells() -> None:
+    pytest.importorskip("keras")
+    target = np.zeros((1, 2, 2, 2), dtype=np.int8)
+    target[0, 0, 0] = (gh.ARROW_SCALE, 0)
+    pred = np.zeros((1, 2, 2, 2), dtype=np.float32)
+    pred[0, 0, 0] = (1.0, 0.0)
+    pred[0, 1, 1] = (0.0, 1.0)
+    assert float(gh.arrow_loss(target, pred)) == pytest.approx(0.0, abs=1e-6)
+    pred[0, 0, 0] = (-1.0, 0.0)
+    assert float(gh.arrow_loss(target, pred)) == pytest.approx(2.0, abs=1e-6)
+
+
+def test_centerline_loss_weights_missed_line_cells_more_than_false_alarms() -> None:
+    pytest.importorskip("keras")
+    line = np.ones((1, 2, 2, 1), dtype=np.uint8)
+    none = np.zeros((1, 2, 2, 1), dtype=np.uint8)
+    missed = float(gh.centre_loss(line, np.full((1, 2, 2, 1), -3.0, dtype=np.float32)))
+    false_alarm = float(gh.centre_loss(none, np.full((1, 2, 2, 1), 3.0, dtype=np.float32)))
+    assert missed > 10 * false_alarm

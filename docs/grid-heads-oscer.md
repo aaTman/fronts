@@ -34,7 +34,7 @@ curl -L -o /ourdisk/hpc/ai2es/tman/models/FrontFinder/v2.0.2.keras \
   https://huggingface.co/aaaTman/FrontFinder/resolve/v2.0.2/v2.0.2.keras
 ```
 
-Open `configs/grid_heads_v202.yaml`. Fix every line marked `CONFIRM`: `model_path`, `labels_xml_dir`, `splines_dir`.
+Open `configs/grid_heads_v202.yaml`. Fix every line marked `CONFIRM`: `model_path`, `labels.path`, `splines_dir`.
 Also check `inputs.store_path` against the path in `configs/schooner_train_full_pretrained_3d.yaml`.
 
 Run the check on a GPU node. It loads the model, reads a few real inputs, and tests the input recipe.
@@ -105,7 +105,7 @@ outside 0 to 1 and the stage stops with the channel name. If you have the traini
 
 | Item | Why |
 | --- | --- |
-| Folder of the analyst XML files on OSCER (`labels_xml_dir`) | The fronts training reads raster targets, not lines. The heads need the lines |
+| Folder of the analyst XML files on OSCER (`labels.path`) | The fronts training reads raster targets, not lines. The heads need the lines |
 | Path of a `frontfinder-app` clone (`splines_dir`) | The baseline scores use its rule step |
 | The training config of v2.0.2 | To confirm the 27 channels. The `check` stage is a test, not a proof |
 | Years of labels | The split is test 2019, validation 2018, and every other year with a file trains. Say if you want fewer years |

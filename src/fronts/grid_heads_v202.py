@@ -6,9 +6,11 @@ its first layer. The recipe below was read off that layer's scale and offset (se
 """
 
 import collections
+import sys
 from collections.abc import Sequence
 
 import numpy as np
+import xarray as xr
 
 from fronts import line_scoring
 from fronts.data.csb import FrontLine
@@ -26,6 +28,7 @@ BAND_LAYER = "sup1_softmax"
 NORMALIZATION_LAYER = "input_normalization"
 # v2.0.2 classes: background, then these (index 1 to 4). Dryline and troughs are not scored.
 FRONT_CLASSES = slice(1, 5)
+ARROW_SCALE = 127
 
 
 def channel_names() -> list[str]:
@@ -93,3 +96,113 @@ def summarize(
     scores["line_f1"] = round(2 * recall * precision / max(recall + precision, 1e-9), 4)
     scores["sections_per_analysis"] = round(sum(len(d.sections) for d in drawings) / max(len(drawings), 1), 2)
     return scores
+
+
+def load_v202(path: str):
+    """Load the v2.0.2 network on any Keras 3 backend.
+
+    The file stores a ``fronts>SharedTargetModel``. Training code of that class is not needed to run the network, so
+    when ``fronts.model`` (which needs TensorFlow) cannot be imported, a plain model of the same name stands in.
+    """
+    import keras
+
+    try:
+        from fronts.model import SharedTargetModel
+    except ImportError:
+
+        @keras.saving.register_keras_serializable(package="fronts")
+        class SharedTargetModel(keras.Model):  # type: ignore[no-redef]
+            """Stand-in for ``fronts.model.SharedTargetModel``. Runs the network. Does not train it."""
+
+    return keras.models.load_model(path, compile=False, custom_objects={"SharedTargetModel": SharedTargetModel})
+
+
+def build_model(path: str):
+    """Build the head model on the frozen v2.0.2.
+
+    Args:
+        path: The ``.keras`` file of v2.0.2.
+
+    Returns:
+        The full model, with outputs (centerline logits, junction logits, arrows, v2.0.2 class probabilities), and a
+        view of it with the first three outputs, named ``centre``, ``junction`` and ``arrow``, for training. Both
+        share their layers, and only the heads have weights to train.
+    """
+    import keras
+    from keras import layers
+
+    backbone = load_v202(path)
+    backbone.trainable = False
+    frozen = keras.Model(
+        backbone.input, [backbone.get_layer(FEATURE_LAYER).output, backbone.get_layer(BAND_LAYER).output]
+    )
+    x_in = keras.Input((None, None, len(channel_names())))
+    features, probs = frozen(x_in, training=False)
+    shared = layers.Conv2D(64, 3, padding="same", activation="gelu")(layers.Concatenate()([features, probs]))
+
+    def head(out: int, name: str):
+        y = layers.Conv2D(64, 3, padding="same", activation="gelu")(shared)
+        y = layers.Conv2D(64, 3, padding="same", activation="gelu")(y)
+        return layers.Conv2D(out, 1, name=name)(y)
+
+    arrows = layers.UnitNormalization(axis=-1, name="arrow")(head(2, "arrow_raw"))
+    outputs = [head(1, "centre"), head(3, "junction"), arrows]
+    return keras.Model(x_in, [*outputs, probs]), keras.Model(x_in, outputs)
+
+
+def weighted_bce(pos_weight: float):
+    """Return a loss: cross entropy on logits, with positive cells weighted up (lines are sparse)."""
+
+    def loss(y_true, y_pred):
+        from keras import ops
+
+        y_true = ops.cast(y_true, "float32")
+        return -ops.mean(pos_weight * y_true * -ops.softplus(-y_pred) + (1.0 - y_true) * -ops.softplus(y_pred))
+
+    return loss
+
+
+centre_loss = weighted_bce(20.0)
+junction_loss = weighted_bce(50.0)
+
+
+def arrow_loss(y_true, y_pred):
+    """One minus the cosine between target and predicted arrows, averaged over the cells that have a target arrow."""
+    from keras import ops
+
+    target = ops.cast(y_true, "float32") / ARROW_SCALE
+    on_line = ops.cast(ops.sum(target**2, axis=-1) > 0.25, "float32")
+    angle = 1.0 - ops.sum(target * y_pred, axis=-1)
+    return ops.sum(angle * on_line) / ops.maximum(ops.sum(on_line), 1.0)
+
+
+def rule_drawing(job: tuple) -> line_scoring.Drawing:
+    """Run the rule-based spline step of frontfinder-app on one analysis of v2.0.2 bands. Runs in a worker process.
+
+    Args:
+        job: (folder of ``splines.py``, bands (type, lat, lon), 850 hPa fields (theta-e, u, v), latitudes,
+            longitudes, probability threshold).
+
+    Returns:
+        The lines the rule step draws, with the side of each.
+    """
+    splines_dir, bands, fields, lat, lon, threshold = job
+    sys.path.insert(0, splines_dir)
+    import splines  # pyrefly: ignore[missing-import]
+
+    coords = {"latitude": lat, "longitude": lon}
+    dataset = xr.Dataset(
+        {t: (("latitude", "longitude"), bands[k]) for k, t in enumerate(line_scoring.TYPES)}, coords=coords
+    )
+    arrays = [xr.DataArray(f, dims=("latitude", "longitude"), coords=coords) for f in fields]
+    boundaries = splines.extract_fronts(dataset, splines.SplineConfig(threshold=threshold), *arrays, previous=None)
+    sections = [s for b in boundaries for line in b.lines for s in line]
+    return line_scoring.Drawing(
+        [FrontLine(s.front_type, s.lon, s.lat) for s in sections],
+        [s.symbol_side for s in sections],
+        [
+            (np.concatenate([s.lon for s in ln]), np.concatenate([s.lat for s in ln]))
+            for b in boundaries
+            for ln in b.lines
+        ],
+    )
