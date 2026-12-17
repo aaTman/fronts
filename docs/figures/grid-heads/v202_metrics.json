@@ -1,0 +1,124 @@
+{
+  "model": "frontfinder/v2.0.2.keras",
+  "analyses": 729,
+  "thresholds": {
+    "centre": 0.4,
+    "junction": 0.7,
+    "rules": 0.01
+  },
+  "tuning_line_f1": {
+    "grid_heads": {
+      "0.1_0.1": 0.0534,
+      "0.1_0.3": 0.1183,
+      "0.1_0.5": 0.1217,
+      "0.1_0.7": 0.1182,
+      "0.2_0.1": 0.0518,
+      "0.2_0.3": 0.1605,
+      "0.2_0.5": 0.19,
+      "0.2_0.7": 0.2019,
+      "0.3_0.1": 0.014,
+      "0.3_0.3": 0.1641,
+      "0.3_0.5": 0.2274,
+      "0.3_0.7": 0.255,
+      "0.4_0.1": 0.0026,
+      "0.4_0.3": 0.123,
+      "0.4_0.5": 0.2221,
+      "0.4_0.7": 0.2693,
+      "0.5_0.1": 0.0006,
+      "0.5_0.3": 0.0579,
+      "0.5_0.5": 0.1681,
+      "0.5_0.7": 0.2364
+    },
+    "bands_plus_rules": {
+      "0.01": 0.1307,
+      "0.02": 0.1115,
+      "0.03": 0.1053,
+      "0.05": 0.087,
+      "0.1": 0.0602,
+      "0.2": 0.0445,
+      "0.3": 0.0246
+    }
+  },
+  "scores": {
+    "50_75": {
+      "grid_heads": {
+        "drawn_junction": 0.1111,
+        "line_precision": 0.2319,
+        "line_recall": 0.1112,
+        "other_junction": 0.0015,
+        "other_junction_typed": 0.0,
+        "side_CF": 0.9464,
+        "side_OF": 0.6423,
+        "side_SF": 0.885,
+        "side_WF": 0.6593,
+        "triple_point": 0.0,
+        "triple_point_typed": 0.0,
+        "type_CF": 0.8642,
+        "type_OF": 0.009,
+        "type_SF": 0.3429,
+        "type_WF": 0.0402,
+        "line_f1": 0.1503,
+        "sections_per_analysis": 14.79
+      },
+      "bands_plus_rules": {
+        "drawn_junction": 0.0056,
+        "line_precision": 0.0601,
+        "line_recall": 0.0773,
+        "other_junction": 0.0073,
+        "other_junction_typed": 0.0029,
+        "side_CF": 0.866,
+        "side_OF": 0.8018,
+        "side_SF": 0.7083,
+        "side_WF": 0.7335,
+        "triple_point": 0.0088,
+        "triple_point_typed": 0.0,
+        "type_CF": 0.7776,
+        "type_OF": 0.0213,
+        "type_SF": 0.5502,
+        "type_WF": 0.0615,
+        "line_f1": 0.0676,
+        "sections_per_analysis": 38.02
+      }
+    },
+    "100_150": {
+      "grid_heads": {
+        "drawn_junction": 0.1111,
+        "line_precision": 0.4062,
+        "line_recall": 0.2071,
+        "other_junction": 0.0117,
+        "other_junction_typed": 0.0044,
+        "side_CF": 0.9328,
+        "side_OF": 0.6237,
+        "side_SF": 0.8799,
+        "side_WF": 0.6155,
+        "triple_point": 0.0137,
+        "triple_point_typed": 0.0,
+        "type_CF": 0.8467,
+        "type_OF": 0.0093,
+        "type_SF": 0.3372,
+        "type_WF": 0.0475,
+        "line_f1": 0.2743,
+        "sections_per_analysis": 14.79
+      },
+      "bands_plus_rules": {
+        "drawn_junction": 0.0196,
+        "line_precision": 0.1172,
+        "line_recall": 0.149,
+        "other_junction": 0.0437,
+        "other_junction_typed": 0.0102,
+        "side_CF": 0.8401,
+        "side_OF": 0.7861,
+        "side_SF": 0.6935,
+        "side_WF": 0.6949,
+        "triple_point": 0.0343,
+        "triple_point_typed": 0.0,
+        "type_CF": 0.771,
+        "type_OF": 0.0181,
+        "type_SF": 0.5488,
+        "type_WF": 0.0602,
+        "line_f1": 0.1312,
+        "sections_per_analysis": 38.02
+      }
+    }
+  }
+}
