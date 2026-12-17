@@ -14,7 +14,12 @@ from fronts import line_scoring
 from fronts.data.csb import FrontLine
 
 LEVELS = (1000, 925, 850, 700, 500, 300)
-LEVEL_VARIABLES = ("equivalent_potential_temperature", "u_component_of_wind", "v_component_of_wind", "specific_humidity")
+LEVEL_VARIABLES = (
+    "equivalent_potential_temperature",
+    "u_component_of_wind",
+    "v_component_of_wind",
+    "specific_humidity",
+)
 SINGLE_VARIABLES = ("10m_u_component_of_wind", "10m_v_component_of_wind", "geopotential_at_surface")
 FEATURE_LAYER = "De1_gelu_2"
 BAND_LAYER = "sup1_softmax"
