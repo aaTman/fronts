@@ -85,8 +85,8 @@ def main() -> None:
     splits = choose(np.load(args.times).astype("datetime64[ns]"), args)
     start = time.time()
     with concurrent.futures.ProcessPoolExecutor(args.workers, initializer=open_source) as pool:
-        for name, times in splits.items():
-            times = times[: args.limit]
+        for name, split_times in splits.items():
+            times = split_times[: args.limit]
             np.save(args.out / f"times_{name}.npy", times)
             path = args.out / f"inputs_{name}.npy"
             if path.exists():
