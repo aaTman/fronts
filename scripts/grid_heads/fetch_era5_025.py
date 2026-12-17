@@ -51,7 +51,8 @@ def open_source() -> None:
 def read_time(job: tuple[int, np.datetime64]) -> tuple[int, np.ndarray]:
     """Read and derive the 27 channels at one time, shape (latitude, longitude, channel)."""
     index, when = job
-    ds = source.sel(time=when, level=list(gh.LEVELS)).sel(**BOX)
+    needed = ["temperature", "specific_humidity", *gh.LEVEL_VARIABLES[1:-1], *gh.SINGLE_VARIABLES]
+    ds = source[needed].sel(time=when, level=list(gh.LEVELS)).sel(**BOX).load()
     theta_e = derived.DERIVED_VARIABLE_REGISTRY["equivalent_potential_temperature"].compute(
         ds["temperature"], ds["specific_humidity"]
     )
