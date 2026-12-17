@@ -1,0 +1,33 @@
+# Grid heads on the frozen FrontFinder v2.0.2. Read by scripts/grid_heads/grid_heads_v202.py.
+# Lines marked CONFIRM hold a guess. Check each one against OSCER before the first run (docs/grid-heads-oscer.md).
+
+# CONFIRM: where v2.0.2.keras sits on OSCER. Download it with the command in the doc if it is not there yet.
+model_path: /ourdisk/hpc/ai2es/tman/models/FrontFinder/v2.0.2.keras
+
+# ERA5 inputs: the same icechunk store the fronts training reads (configs/schooner_train_*.yaml).
+inputs:
+  store_path: /ourdisk/hpc/ai2es/tman/data/fronts/train/
+  branch_name: main
+  group_name: era5
+
+# lat_min, lat_max, lon_min, lon_max of the CONUS box v2.0.2 was trained on.
+coordinates: [25.0, 56.75, 228.0, 299.75]
+
+# CONFIRM: folder with the analyst XML files (NOAA unified surface analysis, PGEN), searched recursively.
+labels_xml_dir: /ourdisk/hpc/ai2es/tman/data/noaa_xml
+
+# CONFIRM: a clone of the frontfinder-app repo. Its frontfinder/postprocess folder holds splines.py, the rule step
+# in use today. The baseline scores need it.
+splines_dir: /ourdisk/hpc/ai2es/tman/frontfinder-app/frontfinder/postprocess
+
+# Splits follow the fronts training: test 2019, validation 2018, every other year with labels trains.
+test_year: 2019
+val_year: 2018
+
+# Heads
+epochs: 10
+batch_size: 8
+learning_rate: 0.001
+
+# Everything the stages write: targets, weights, scores, drawings.
+out_dir: /ourdisk/hpc/ai2es/tman/grid_heads_v202
