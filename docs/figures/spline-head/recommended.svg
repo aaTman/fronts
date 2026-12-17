@@ -3,12 +3,15 @@
     <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#191919"/>
     </marker>
+    <marker id="tip-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#666666"/>
+    </marker>
     <marker id="tip-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#257de0"/>
     </marker>
   </defs>
   <rect width="1240" height="540" fill="#ffffff"/>
-  <text x="20" y="30" font-size="16" font-weight="bold" fill="#191919">The recommended design: add to the current model in two stages</text>
+  <text x="20" y="30" font-size="16" font-weight="bold" fill="#191919">The recommended design: grid outputs on the current model, lines from the rule step</text>
 
   <!-- inputs and frozen model -->
   <rect x="20" y="220" width="160" height="80" rx="6" fill="#ffffff" stroke="#191919" stroke-width="1.2"/>
@@ -24,7 +27,6 @@
 
   <path d="M400,260 L425,260 L425,110 L448,110" stroke="#191919" stroke-width="1.4" fill="none" marker-end="url(#tip)"/>
   <path d="M425,260 L448,260" stroke="#191919" stroke-width="1.4" fill="none" marker-end="url(#tip)"/>
-  <path d="M425,260 L425,410 L448,410" stroke="#191919" stroke-width="1.4" fill="none" marker-end="url(#tip)"/>
 
   <!-- today -->
   <rect x="450" y="70" width="200" height="80" rx="6" fill="#f3f3f3" stroke="#999999" stroke-width="1.4"/>
@@ -44,7 +46,7 @@
 
   <!-- stage 1 -->
   <rect x="450" y="220" width="200" height="80" rx="6" fill="#eaf2fd" stroke="#257de0" stroke-width="1.4"/>
-  <text x="550" y="247" font-size="13" font-weight="bold" fill="#191919" text-anchor="middle">Stage 1: grid outputs</text>
+  <text x="550" y="247" font-size="13" font-weight="bold" fill="#191919" text-anchor="middle">New grid outputs</text>
   <text x="550" y="267" font-size="11.5" fill="#666666" text-anchor="middle">thin centerline, junction map,</text>
   <text x="550" y="284" font-size="11.5" fill="#666666" text-anchor="middle">symbol-side arrows</text>
   <path d="M650,260 L698,260" stroke="#191919" stroke-width="1.4" fill="none" marker-end="url(#tip)"/>
@@ -54,32 +56,21 @@
   <text x="800" y="284" font-size="11.5" fill="#666666" text-anchor="middle">joins lines at the junctions</text>
   <path d="M900,260 L948,260" stroke="#191919" stroke-width="1.4" fill="none" marker-end="url(#tip)"/>
   <rect x="950" y="220" width="270" height="80" rx="6" fill="#ffffff" stroke="#191919" stroke-width="1.8"/>
-  <text x="1085" y="247" font-size="13" font-weight="bold" fill="#191919" text-anchor="middle">Stage 1 lines</text>
+  <text x="1085" y="247" font-size="13" font-weight="bold" fill="#191919" text-anchor="middle">New lines</text>
   <text x="1085" y="267" font-size="11.5" fill="#666666" text-anchor="middle">sharper junctions, learned symbol side</text>
   <text x="1085" y="284" font-size="11.5" fill="#666666" text-anchor="middle">lowest risk; carries through the mirror</text>
 
-  <!-- stage 2 -->
-  <path d="M550,300 L550,368" stroke="#257de0" stroke-width="1.6" fill="none" marker-end="url(#tip-blue)"/>
-  <text x="560" y="339" font-size="11.5" fill="#666666">starting points for the queries</text>
-  <rect x="450" y="370" width="200" height="80" rx="6" fill="#eaf2fd" stroke="#257de0" stroke-width="1.4"/>
-  <text x="550" y="397" font-size="13" font-weight="bold" fill="#191919" text-anchor="middle">Stage 2: line decoder</text>
-  <text x="550" y="417" font-size="11.5" fill="#666666" text-anchor="middle">queries start on the centerline</text>
-  <text x="550" y="434" font-size="11.5" fill="#666666" text-anchor="middle">and at the junctions</text>
-  <path d="M650,410 L698,410" stroke="#191919" stroke-width="1.4" fill="none" marker-end="url(#tip)"/>
-  <rect x="700" y="370" width="200" height="80" rx="6" fill="#eaf2fd" stroke="#257de0" stroke-width="1.4"/>
-  <text x="800" y="397" font-size="13" font-weight="bold" fill="#191919" text-anchor="middle">Each query gives</text>
-  <text x="800" y="417" font-size="11.5" fill="#666666" text-anchor="middle">a type, about 20 points in order,</text>
-  <text x="800" y="434" font-size="11.5" fill="#666666" text-anchor="middle">a joined flag for each end</text>
-  <path d="M900,410 L948,410" stroke="#191919" stroke-width="1.4" fill="none" marker-end="url(#tip)"/>
-  <rect x="950" y="370" width="270" height="80" rx="6" fill="#ffffff" stroke="#191919" stroke-width="1.8"/>
-  <text x="1085" y="397" font-size="13" font-weight="bold" fill="#191919" text-anchor="middle">Stage 2 lines</text>
-  <text x="1085" y="417" font-size="11.5" fill="#666666" text-anchor="middle">one type per line, ends meet at junctions</text>
-  <text x="1085" y="434" font-size="11.5" fill="#666666" text-anchor="middle">build only if stage 1 leaves a gap</text>
+  <!-- optional follow-up -->
+  <path d="M1085,300 L1085,368" stroke="#666666" stroke-width="1.4" stroke-dasharray="5 4" fill="none" marker-end="url(#tip-muted)"/>
+  <rect x="450" y="370" width="770" height="80" rx="6" fill="#ffffff" stroke="#666666" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <text x="835" y="397" font-size="13" font-weight="bold" fill="#191919" text-anchor="middle">Optional, only if a gap remains: fix the lines, do not redraw them</text>
+  <text x="835" y="417" font-size="11.5" fill="#666666" text-anchor="middle">A. snake refinement onto the centerline  |  B. small model that fixes junctions and types  |  C. learned graph on the skeleton</text>
+  <text x="835" y="434" font-size="11.5" fill="#666666" text-anchor="middle">Not recommended: a line decoder that writes the lines directly (ragged lines, lower scores in the prototype)</text>
 
   <!-- key -->
   <rect x="20" y="500" width="26" height="16" rx="3" fill="#f3f3f3" stroke="#999999" stroke-width="1.4"/>
   <text x="54" y="513" font-size="12" fill="#191919">Exists today, not retrained</text>
   <rect x="250" y="500" width="26" height="16" rx="3" fill="#eaf2fd" stroke="#257de0" stroke-width="1.4"/>
   <text x="284" y="513" font-size="12" fill="#191919">New learned part</text>
-  <text x="430" y="513" font-size="12" fill="#666666">Every stage is scored against the lines in the viewer today, on the same test year.</text>
+  <text x="430" y="513" font-size="12" fill="#666666">The new lines are scored against the lines in the viewer today, on the same test year.</text>
 </svg>

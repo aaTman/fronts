@@ -249,7 +249,7 @@ def score_charts(results: pathlib.Path, out: pathlib.Path) -> None:
         ],
         "Rule-based step on the analyst's own fronts drawn as bands of three widths. 2019, 730 analyses.",
     )
-    proto = json.loads((results / "proto" / "metrics.json").read_text())
+    proto = json.loads((results / "proto" / "metrics_100_150.json").read_text())
     methods = {
         "Line decoder": "line_decoder_joined",
         "Band head + rules": "bands_plus_rules",

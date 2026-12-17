@@ -4,19 +4,19 @@
 
 This report tests whether a model part on FrontFinder can draw front lines as an analyst does: triple points,
 symbol side, and front type. It is feasible, because the labels already store the point order (which fixes the symbol
-side) and the shared end points of joined fronts. We recommend two stages: first add centerline, junction, and
-symbol-side grid outputs to the frozen model, then add a line decoder that starts from them. In the prototype, bands
-plus the current rules beat the line decoder, FrontFinder bands helped the decoder slightly, and the southern mirror
-rule held. Open risks: the prototype is small, the real FrontFinder output is not yet scored, and the decoder did
-poorly on mirrored southern data.
+side) and the shared end points of joined fronts. We recommend one design: add centerline, junction, and symbol-side
+grid outputs to the frozen model, and feed them to the current rule step. We do not recommend a line decoder that
+writes lines directly, because in the prototype its lines were ragged and scored below the band output with the
+current rules. Open risks: the prototype is small, the real FrontFinder output is not yet scored, and the
+recommended grid outputs are not built or tested yet.
 
 ## Answers to the questions
 
 | Question | Answer | Where |
 | --- | --- | --- |
-| 1. Is a line head on the current model feasible? | Yes. The labels hold what it needs, and a small decoder learned to write typed, ordered lines. It is not yet better than the current rule step, so we build it in stages | Sections 3, 4, 7 |
-| 2. Which architecture? | Stage 1: three grid outputs on the frozen UNet3+ (thin centerline, junction map, symbol-side arrows) that feed the rule step. Stage 2: a line decoder whose queries start on those outputs | Sections 6, 8 |
-| 3. What does it take? | No new labelling. A line-label store and a baseline score of the current product first. Then about 1 to 2 weeks for stage 1 and 2 to 4 weeks for stage 2 on OSCER. These times are estimates | Section 12 |
+| 1. Is a line head on the current model feasible? | Yes, as grid outputs that feed the rule step. The labels hold what it needs. A head that writes the lines directly (a line decoder) also trained, but its lines were poor, so we do not recommend it | Sections 3, 4, 7 |
+| 2. Which architecture? | Three grid outputs on the frozen UNet3+: a thin centerline, a junction map, and symbol-side arrows. The current rule step traces them into lines. If a gap remains, three small follow-ups are listed. The DETR-style line decoder is not recommended | Sections 6, 8 |
+| 3. What does it take? | No new labelling. A line-label store and a baseline score of the current product first. Then about 1 to 2 weeks on OSCER for the grid outputs. These times are estimates | Section 12 |
 | 4. Can the FrontFinder output improve the head? | Yes, a little in our test. Line F1 rose from 0.344 to 0.365 with a band loss and to 0.379 with bands as input. Triple points found rose from 30% to 34%. One run each | Section 9 |
 | 5. Can the model learn the Southern Hemisphere change? | Yes. Mirror the fields and reverse the point order of the lines. Symbol side then stays at 87% to 99% in the south. Without the reversed order it falls to 1% to 13%. Grid outputs carried through the mirror. The line decoder did not | Section 10 |
 
@@ -24,9 +24,9 @@ How the head gets each property right:
 
 | Property | In the labels | In the head |
 | --- | --- | --- |
-| Triple points | Three fronts share one end point | A junction map (stage 1). Line ends that are tied to junctions (stage 2) |
-| Symbol side | The point order. Symbols are on the left | Symbol-side arrows on the grid (stage 1). Points written in the analyst's order (stage 2) |
-| Front type | One type for each line | The top class under the line (stage 1). One class output for each line (stage 2) |
+| Triple points | Three fronts share one end point | A junction map. The rule step joins lines there |
+| Symbol side | The point order. Symbols are on the left | Symbol-side arrows on the grid, learned from the point order. The temperature and wind rule stays as a check |
+| Front type | One type for each line | The top class along the whole line between two junctions, not cell by cell |
 
 Success is measured with one scorer (`fronts.line_scoring`) on the 2019 test year, against the lines in the viewer
 today (section 13).
@@ -257,27 +257,28 @@ grid.
 | --- | --- | --- | --- | --- | --- |
 | A. Keep the rule-based step | Nothing new | From skeleton branch points. Fragile (section 4) | From the rule. Good when the line is right | Yes, it is in use | The junction loss stays |
 | B. Extra grid outputs, then tracing | Centerline, junction map, direction field | Junctions are detected as points | Learned direction field | Yes. Plain convolution layers in Keras | Tracing still has thresholds and can break lines |
-| C. Line decoder | A set of lines. Each has a type and ordered points | Line ends meet. Tied by a loss and a snap step | Point order, learned from the labels | Yes. Reads the frozen features | Slow to train. Fixed maximum number of lines |
+| C. Line decoder (not recommended) | A set of lines. Each has a type and ordered points | Line ends meet. Tied by a loss and a snap step | Point order, learned from the labels | Yes. Reads the frozen features | Slow to train. Fixed maximum number of lines |
 | D. Point-by-point sequence model | One long list of points | Possible with pointer tokens | Point order | Yes | Slow at run time. Needs the most data |
 | E. Node and link graph | Junction and end nodes, then typed links | Junctions are first-class | Needs a direction class per link | Yes | Long curved fronts need many middle nodes |
 | F. Diffusion over line sets | Samples of whole analyses | Learned | Learned | Yes | Costly. No clear single answer to show |
 
-**Recommendation: option B first, then option C with queries that start on the outputs of option B.**
+**Recommendation: option B. Option C, the line decoder, is not recommended.**
 
-Before the prototype we expected to recommend option C alone. The tests changed that.
+Before the prototype we expected to recommend option C. The tests changed that.
 
 - **The rule step fails at one place.** It keeps type and side when the line is right. It loses junctions when the
   bands are wide (section 4). A thin centerline and a junction map remove the cause of that loss.
-- **The grid route drew better lines in the prototype.** Band output plus rules had a line F1 of 0.62. A plain line
-  decoder had 0.42. The decoder found more triple points, but 7 of 8 junctions it drew were not real (section 7).
-- **The grid route carried through the mirror.** The line decoder with fixed queries did not (section 10).
+- **The grid route drew better lines in the prototype.** Band output plus rules had a line F1 of 0.62. The line
+  decoder had 0.42 (section 7).
+- **The decoder's maps look poor.** Its lines are short, ragged, and doubled, and they do not meet at junctions
+  (Figures 4 and 5). It draws 38.5 lines where the analyst draws 22.9.
+- **The grid route carried through the mirror.** The line decoder did not (section 10).
 - **Option B is cheap.** It is plain convolution layers on the frozen UNet3+. The current product does not change.
-- **Option C gives what tracing cannot.** One type for each line, lines that meet by design, and the symbol side from
-  point order. The prototype decoder learned the side from order alone (87% to 95%). To draw good lines it needs
-  more than the prototype had: queries that start on the grid outputs, feature sampling at the points, and the
-  training aids in section 8.
-- Option E is the fallback if joined ends are not accurate enough with option C. Options D and F cost more and give
-  no clear gain for this problem.
+- Options D, E, and F cost more than option B. Option E returns in section 8.2 in a smaller form, as a follow-up on
+  top of the grid outputs.
+
+One result from the decoder is still useful. It learned the symbol side from point order alone (87% to 95%). So the
+labels can teach the side, and the symbol-side grid output of option B uses the same signal.
 
 ### 7. Prototype
 
@@ -324,7 +325,7 @@ are wide because one grid cell is about 80 km.
 | Line F1 | 0.420 | 0.615 | 0.981 |
 | Right type (cold, warm, stat., occl.) | 62.6, 49.0, 60.1, 62.7% | 79.2, 47.3, 73.3, 77.6% | 99.1, 88.1, 92.0, 91.0% |
 | Right side (cold, warm, stat., occl.) | 95.4, 88.5, 92.9, 86.6% | 98.1, 98.1, 88.2, 93.0% | 96.9, 97.3, 88.7, 91.7% |
-| Triple points found | 39.7% | 20.2% | 62.1% |
+| Triple points found | 39.5% | 20.2% | 62.1% |
 | Triple points found with the right types | 27.9% | 13.1% | 55.7% |
 | Drawn junctions that are real | 11.9% | 28.3% | 47.9% |
 | Lines per analysis (analyst: 22.9) | 38.5 | 20.9 | 21.9 |
@@ -340,7 +341,7 @@ The same test with tighter distances (50 km for lines, 75 km for junctions):
 | Score | Line decoder | Band head + rules | Analyst bands + rules |
 | --- | --- | --- | --- |
 | Line F1 | 0.227 | 0.376 | 0.902 |
-| Triple points found | 15.2% | 6.3% | 23.6% |
+| Triple points found | 15.5% | 6.4% | 23.6% |
 | Drawn junctions that are real | 4.4% | 12.7% | 33.2% |
 
 The order of the methods does not change. All numbers fall, because 50 km is less than one grid cell here.
@@ -378,29 +379,55 @@ decoder. Thin lines over the sea are sea level pressure. Land is beige.*
 5. **Junctions need a fine grid or a direct output.** With perfect bands the rule step finds 62% of triple points on
    this 0.75 degree grid, and 80% on the 0.25 degree grid (section 4).
 
-Limits: the network and the grid are small, the decoder is a plain design with none of the training aids in
-section 8, and each number is from one training run.
+Limits: the network and the grid are small, the decoder is a plain design with none of the training aids of the
+published methods, and each number is from one training run.
 
 ### 8. Recommended design
 
 ![The recommended design](figures/spline-head/recommended.png)
 
-*Figure 6. The recommended design. Grey parts exist today and are not retrained. Blue parts are new. Stage 2 is built
-only if stage 1 leaves a gap.*
+*Figure 6. The recommended design. Grey parts exist today and are not retrained. Blue parts are new. The dashed row
+is optional.*
 
 | Part | Design | Reason |
 | --- | --- | --- |
 | Input to the head | The last decoder features of the frozen UNet3+ and its class probabilities | The head adds to the current model. The current product does not change |
-| Stage 1: grid outputs | Three small convolution heads. A centerline one cell wide. A junction map (triple point, other join, free end). A unit vector that points where the symbols point | They remove the cause of the junction loss in section 4. They are convolutions, so they carry through the mirror (section 10) |
-| Stage 1: rule step | Trace the centerline in place of the thinned band. Join lines at the junction map. Take the symbol side from the vector, with the current temperature and wind rule as a check | Small change to code that is in use. Scored against the current product at once |
-| Stage 2: line decoder | A transformer decoder with one query for each line. Six layers. Each layer refines the points and samples features at them (deformable attention) | The MapTR family design. Sampling at the points keeps the cost low on a large grid |
-| Stage 2: where queries start | On ridges of the centerline map, with junction points as fixed ends | The prototype's queries had fixed learned starting places. They overdrew and did not carry to the south (sections 7 and 10) |
-| Line format | A type, K points evenly spaced along the line (K about 20), and one flag per end: free or joined | 20 points draw a 4,500 km front at 240 km spacing. The viewer fits its spline through them |
-| Number of queries | About 100 for the NOAA area and 300 for the globe, or run the globe in tiles | The largest counts are 122 lines (NOAA sample) and under 201 (global sample) |
-| Matching | One-to-one (Hungarian) matching with the analyst's point order kept fixed | Order is the symbol side. Keeping it fixed also makes matching simpler |
-| Loss | Type loss, point distance, direction of each segment, a loss that pulls ends together when the analyst joined them, and the grid losses | Each property has its own term |
-| Training aids | Extra one-to-many matching and noised-label queries (MapTRv2, DN-DETR). Shifted crops | Line-set training is slow without them. Shifted crops stop the decoder from learning fixed places |
-| Run time | One pass. Keep lines above a score threshold. Move joined ends to the nearest junction | No thinning, no tracing |
+| Centerline output | One map, one cell wide, of where the analyst's line is | The rule step no longer thins a wide band. That thinning is where junctions are lost (section 4) |
+| Junction output | A map with three classes: triple point, other join, free end | Junctions are found as points. They do not depend on the shape of a skeleton |
+| Symbol-side output | A unit vector at each centerline cell that points where the symbols point | Learned from the analyst's point order. It turns like the wind under the mirror (section 10) |
+| Rule step | Trace the centerline. Join lines at the junction map. Give each line between two junctions one type. Take the side from the vector, with the current temperature and wind rule as a check | A small change to code that is in use. It can be scored against the current product at once |
+| Training | Small convolution heads on the frozen features. Targets come from the line-label store | Cheap. No new labelling |
+
+#### 8.1 Not recommended: the DETR-style line decoder
+
+The prototype tested a decoder that writes each front as a type and a list of ordered points (section 7). We do not
+recommend it.
+
+| Evidence | Line decoder | Band head + rules |
+| --- | --- | --- |
+| Line F1, 2019 test year | 0.420 | 0.615 |
+| Line precision | 37.6% | 65.6% |
+| Right type: cold, warm, stationary, occluded | 63, 49, 60, 63% | 79, 47, 73, 78% |
+| Lines for each analysis (analyst: 22.9) | 38.5 | 20.9 |
+| Drawn junctions that are real | 11.9% | 28.3% |
+| Line F1 on mirrored southern fields, as a share of the northern value | 37% | 64% |
+| How the maps look (Figures 4, 5, 10) | Short, ragged, doubled pieces that do not meet | Smooth lines in the right places |
+
+Published line-set methods got much better with extra parts: queries that start on the image features, feature
+sampling at the points, and training aids (MapTR to MapTRv2). Those parts could help here too. But they are weeks of
+work with no evidence yet that they beat the grid route, so the decoder is not in the plan.
+
+#### 8.2 If the grid outputs leave a gap: other ways from grid to lines
+
+These are options, not a plan. Each one starts from the grid outputs and the rule lines. None of them was tested.
+
+| Way | How | For | Against | Rough cost |
+| --- | --- | --- | --- | --- |
+| A. Snake refinement | Start from the rule lines. Move their points onto the ridge of the centerline map, with a term that keeps the line smooth. Pull line ends to the peaks of the junction map | No training. Lines stay smooth. Easy to test | It cannot add a missed front or change a type. It has weights to tune | Days to one week |
+| B. Junction and type fixer | A small model looks at each rule line and each junction with the features around it. It decides: joined or not, the type of each arm, one type for the line | It aims at the measured losses (junctions and type). It keeps the smooth rule lines. It is small | It cannot add a missed front. It needs training samples cut from rule lines | One to two weeks |
+| C. Learned graph on the skeleton | The network marks nodes (junctions, ends, points along the line) and says which nearby nodes are linked, as in Sat2Graph and SAM-Road. Lines are read from the graph | Junctions are part of the output. It is all convolutions, so it carries through the mirror. No fixed number of lines | Long curved fronts need many nodes. The link step has thresholds. New code to read the graph | Three to four weeks |
+
+Our order would be A, then B, then C. A and B are small and keep the lines that already look right.
 
 Troughs, drylines, and the other line types go in as extra classes. They have no side, so their order is free in the
 matching. The forming and dissipating stages can be a second small class output per line.
@@ -438,7 +465,7 @@ year (line match 100 km, junction 150 km).
 | Line recall | 39.8% | 42.6% | 43.1% |
 | Right type (cold, warm, stat., occl.) | 55.6, 46.2, 59.0, 59.2% | 59.8, 46.9, 59.5, 54.4% | 60.7, 49.7, 58.0, 60.3% |
 | Right side (cold, warm, stat., occl.) | 90.6, 81.6, 86.8, 76.6% | 89.9, 85.5, 88.2, 77.8% | 90.5, 82.4, 85.7, 79.3% |
-| Triple points found | 29.7% | 34.0% | 34.3% |
+| Triple points found | 29.7% | 34.2% | 34.3% |
 | Drawn junctions that are real | 12.7% | 11.6% | 11.7% |
 
 ![Band-input test](figures/spline-head/band_input.png)
@@ -456,7 +483,7 @@ What this shows:
   test year was not in training for any arm.
 
 The larger effect is in section 7. With the rule step, band output alone gave better lines than the decoder. So the
-strongest use of the FrontFinder output is as the base: stage 1 builds on it, and the stage 2 queries start on it.
+strongest use of the FrontFinder output is as the base: the grid outputs are built on its features.
 
 ### 10. The Southern Hemisphere
 
@@ -538,7 +565,7 @@ lines. For comparison we scored the same network in the north, against TWC lines
 | Right type (cold, warm, stat., occl.) | 69.8, 47.1, 52.1, 56.5% | 35.5, 22.6, 36.6, 32.3% | 82.7, 30.1, 67.1, 72.4% | 73.6, 52.0, 47.2, 90.9% |
 | Right side (cold, warm, stat., occl.) | 96.3, 81.3, 92.5, 81.0% | 89.8, 83.6, 91.1, 74.0% | 98.4, 98.3, 90.8, 91.7% | 97.9, 98.6, 87.3, 90.8% |
 | Right side without the reversed order | | 10.2, 16.4, 8.9, 26.0% | | 2.1, 1.4, 12.7, 9.2% |
-| Triple points found | 21.4% | 5.4% | 7.3% | 5.4% |
+| Triple points found | 21.0% | 5.4% | 7.3% | 5.4% |
 | Drawn junctions that are real | 11.3% | 1.7% | 22.1% | 16.5% |
 | Lines per analysis (analyst: 27.8 north, 18.7 south) | 38.6 | 35.2 | 20.7 | 17.6 |
 
@@ -573,9 +600,8 @@ shifted crops, and to run this test again.
 
 What this means for the design:
 
-- Build stage 1 first. Grid outputs are safe under the mirror.
-- Start the stage 2 queries on the grid outputs, not at learned fixed places.
-- Train stage 2 on both hemispheres in the northern form (TWC southern lines, mirrored), with shifted crops.
+- Use grid outputs. They are safe under the mirror.
+- This is one more reason not to build the line decoder.
 - The sample is small: 76 analyses of one season. Repeat on a full year in stage 0.
 
 ### 11. How the head gets each property right
@@ -584,7 +610,7 @@ What this means for the design:
 | --- | --- | --- | --- |
 | Triple points | Three line ends at one point | A joined flag per end, a junction map, a loss that ties the ends, a snap step | Share of analyst triple points with three drawn arms. Share of drawn junctions that are real |
 | Other joins | Two line ends at one point | The same parts | Share of analyst joins that are joined in the drawing |
-| Symbol side | The point order | The decoder writes points in the analyst's order. Symbols go on the left | Share of line length with symbols on the analyst's side, by type |
+| Symbol side | The point order | A symbol-side vector on the grid, trained from the analyst's point order. Symbols go where it points | Share of line length with symbols on the analyst's side, by type |
 | Front type | One type per line | One class output per line | Share of matched line length with the analyst's type, by type |
 
 ### 12. What it takes
@@ -595,14 +621,14 @@ What this means for the design:
 | --- | --- | --- | --- |
 | 0. Baseline and labels | Build a line-label store from the XML and GML (type, stage, ordered points, joins). Score the current product (UNet3+ plus `splines.py`) on the 2019 test year with `fronts.line_scoring` | OSCER | Days. CPU only, plus one inference pass |
 | 1. Grid outputs | Add the three grid heads to the frozen UNet3+ and train them. Feed the junction map and direction field to the current rule-based step. Score it | OSCER, existing Keras training | About one to two weeks |
-| 2. Line decoder | Only if stage 1 leaves a gap. Train the decoder on the frozen features, with queries that start on the grid outputs. Score it against stages 0 and 1 | OSCER GPU | About two to four weeks |
+| 2. Follow-up, only if stage 1 leaves a gap | One of the three ways in section 8.2. Score it against stages 0 and 1 | OSCER | Days to four weeks, by the way chosen |
 | 3. Global and viewer | Fine-tune on the TWC global lines. Add the lines to the viewer. Check that lines do not jump between time steps | OSCER, then the app host | About two weeks |
 
 Each stage ends with a score on the same test year, so each can stop the project or change the plan. The times are
 estimates.
 
-Start stage 2 when stage 1 does not reach the pass marks in section 13, or when the type still changes along lines
-where the analyst has one type. If stage 1 reaches the pass marks, stage 2 is optional.
+Start stage 2 only when stage 1 does not reach the pass marks in section 13. If stage 1 reaches them, stage 2 is
+not needed.
 
 #### 12.2 Data and labels
 
@@ -620,16 +646,16 @@ where the analyst has one type. If stage 1 reaches the pass marks, stage 2 is op
 #### 12.3 Compute
 
 The prototype has 4.7 million parameters. It trained in under two hours on one GPU of the Spark, at 1.5 degree
-input, on about 14,500 analyses. The full head works at 0.25 degree on the 320 by 960 grid. Our estimate is one to two
-days per training run on one OSCER GPU of the A100 class, and five to ten runs to tune it. This is an estimate from
-the prototype and the published training costs of MapTR. It is not a measurement.
+input, on about 14,500 analyses. The grid outputs are small convolution heads on frozen features, at 0.25 degree on
+the 320 by 960 grid. Our estimate is under one day for each training run on one OSCER GPU, and a few runs to tune
+it. This is an estimate from the prototype. It is not a measurement.
 
 #### 12.4 Code
 
 - The current model is Keras. The grid heads (stage 1) are plain Keras layers.
-- The line decoder needs Hungarian matching and deformable attention. Both are easier in PyTorch, and the prototype
-  is in PyTorch. Two paths exist: write the decoder in Keras 3, or train it in PyTorch on stored UNet3+ features and
-  ship it to the viewer as a second model file. This is a decision for stage 2.
+- The rule step is Python in the `frontfinder-app` repo. Its changes are small: trace a centerline, read a junction
+  map, read a side vector.
+- The prototype is PyTorch. It is research code and does not ship.
 
 ### 13. How to measure success
 
@@ -664,15 +690,12 @@ Two more checks:
 | Risk | Why it matters | What to do |
 | --- | --- | --- |
 | The prototype is small | 1.5 degree input, a small network, the WPC area, public bulletins | Stage 0 and stage 1 test the idea on the real model and labels before the decoder is built |
-| The line decoder was weaker than the rule route in the prototype | Line F1 of 0.42 against 0.62. Only 1 in 8 of its junctions was real | Stage 1 first. Build the decoder with queries that start on the grid outputs and with the training aids. Stop if it does not beat stage 1 |
-| The line decoder did not carry through the mirror | Its line F1 in the south was 37% of its northern value | Queries that start on the grid outputs, both hemispheres in training, shifted crops. Run the mirror test again |
+| The grid outputs are not tested | The prototype tested the band output and a line decoder. It did not test a centerline, junction, or symbol-side output | Stage 1 is short, and it is scored against the current product before anything else is built |
+| The line decoder is set aside on a small test | A plain decoder at 1.5 degree lost. A larger one with the published training aids could do better | Keep the scorer and the prototype code. Return to it only if the grid route stalls |
 | Each test ran once | Small gaps, such as the band-input gain, can be chance | Repeat with three random seeds before a decision depends on a small gap |
 | Analysts disagree | Services agree at 0.28 to 0.50 (SATFRONT). NOAA and TWC draw occlusions differently | Choose the style to follow. Report analyst-against-analyst scores |
 | Global labels are short | TWC lines start in 2023-06. Southern Hemisphere labels exist only there | Pre-train on NOAA lines, fine-tune on TWC lines. Hold out whole months |
-| Line-set training is hard to tune | DETR-style models need long training and can draw double lines | Grid outputs, one-to-many matching, noised-label queries. Fall back to option B or E |
-| Fixed maximum number of lines | A global analysis has up to 200 lines | 300 queries, or tiles with overlap |
-| Lines may jump between time steps | Each time step is drawn alone | Keep the viewer's tracking. Later, feed the last step's lines to the decoder as queries |
-| Two frameworks | Keras model, PyTorch head | Decide in stage 2 (section 12.4) |
+| Lines may jump between time steps | Each time step is drawn alone | Keep the viewer's tracking. |
 | The label samples are small | 20 XML files and 37 days of GML | Run `vector_label_check.py` on the full archives in stage 0 |
 | The NOAA analysis may end | A web search pointed to a proposal to stop the unified surface analysis. We did not confirm it | Check with NOAA before a long plan depends on new NOAA labels |
 
@@ -680,7 +703,7 @@ Open questions for Taylor:
 
 1. Which style should the product follow, NOAA or TWC? The TWC style has more occlusions that end at triple points.
 2. Can stage 0 run on OSCER now? It needs one inference pass over 2019 and CPU time.
-3. Is a second model file in the viewer (PyTorch or ONNX) acceptable, or must the head be Keras?
+3. Is the line decoder closed for good, or should it return if the grid route stalls?
 
 ### 15. How to reproduce
 
