@@ -275,8 +275,8 @@ def evaluate(args: argparse.Namespace) -> None:
     val_index = np.flatnonzero(data["years"] == VAL_YEAR)[::8][: args.limit]
     val_out, val_analyst = head_outputs(model, data["inputs"], val_index), analyst(val_index)
     tuning = {}
-    for centre_t in (0.3, 0.4, 0.5, 0.6):
-        for junction_t in (0.3, 0.4, 0.5, 0.6):
+    for centre_t in (0.05, 0.1, 0.2, 0.3, 0.4, 0.5):
+        for junction_t in (0.1, 0.3, 0.5, 0.7):
             drawn = drawings_for(val_out, centre_t, junction_t)
             tuning[f"{centre_t}_{junction_t}"] = score_all(val_analyst, drawn, 25.0)["line_f1"]
     best = max(tuning, key=lambda k: tuning[k])
