@@ -17,6 +17,7 @@ import argparse
 import concurrent.futures
 import json
 import logging
+import math
 import os
 import pathlib
 import pickle
@@ -182,7 +183,7 @@ def train(cfg: dict, args: argparse.Namespace) -> None:
             self.on_epoch_end()
 
         def __len__(self) -> int:
-            return -(-len(self.times) // cfg["batch_size"])
+            return math.ceil(len(self.times) / cfg["batch_size"])
 
         def __getitem__(self, i: int) -> tuple[np.ndarray, dict[str, np.ndarray]]:
             rows = np.sort(self.order[i * cfg["batch_size"] : (i + 1) * cfg["batch_size"]])
