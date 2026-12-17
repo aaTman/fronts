@@ -32,13 +32,14 @@ it shows how well the network matches TWC analysts where it was trained.
 Usage (run the two stages in order):
     PYTHONPATH=src uv run scripts/spline_head/mirror_check.py fetch --era5 data/era5_2024.zarr
     PYTHONPATH=src uv run scripts/spline_head/mirror_check.py score --era5 data/era5_2024.zarr \
-        --gml labels/twc_fronts --model out/proto --out out/mirror_check.json
+        --gml labels/twc_fronts --model out/proto --splines_dir app_splines --out out/mirror_check.json
 """
 
 import argparse
 import concurrent.futures
 import json
 import pathlib
+import pickle
 
 import numpy as np
 import scipy.ndimage
@@ -47,11 +48,15 @@ from prototype import (  # pyrefly: ignore[missing-import]
     LAT,
     LON,
     SURFACE,
+    THETA_E_850,
+    U_850,
+    V_850,
     decoded_drawing,
     input_channels,
     joined_drawing,
     load_model,
     predict,
+    rule_drawing,
     score_all,
 )
 
@@ -148,25 +153,41 @@ def analyst_fronts(folder: pathlib.Path, time: np.datetime64, south: bool, rever
 
 
 def score(args: argparse.Namespace) -> None:
-    """Score the network against the TWC analysis in the north, and in the mirrored south."""
+    """Score the network against the TWC analysis in the north, and in the mirrored south.
+
+    Both outputs of the network are scored: the line decoder, and the band head followed by the rule-based
+    spline step. The times are 12 hours apart, so the rules get no earlier lines and use no motion.
+    """
     ds = xr.open_zarr(args.era5, chunks=None).load()
     times = ds["time"].values
     model, saved = load_model(args.model)
-    tuning = json.loads((args.model / "metrics.json").read_text())["threshold_tuning_line_f1"]["decoder"]
-    threshold = float(max(tuning, key=lambda t: tuning[t]))
-    result: dict[str, object] = {"analyses": len(times), "threshold": threshold}
+    tuning = json.loads((args.model / "metrics.json").read_text())["threshold_tuning_line_f1"]
+    thresholds = {method: float(max(scores, key=lambda t: scores[t])) for method, scores in tuning.items()}
+    result: dict[str, object] = {"analyses": len(times), "thresholds": thresholds}
+    kept: dict[str, object] = {"times": times}
     for name, south in (("north", False), ("south_mirrored", True)):
         raw = input_channels(model_area(ds, south))
-        _, logits, points = predict(model, saved, raw, None, np.arange(len(raw)))
-        drawings = [decoded_drawing(lg, pt, threshold) for lg, pt in zip(logits, points, strict=True)]
-        joined = [joined_drawing(d, 100.0) for d in drawings]
+        bands, logits, points = predict(model, saved, raw, None, np.arange(len(raw)))
+        decoded = [decoded_drawing(lg, pt, thresholds["decoder"]) for lg, pt in zip(logits, points, strict=True)]
+        fields = [(raw[k, THETA_E_850], raw[k, U_850], raw[k, V_850]) for k in range(len(raw))]
+        jobs = [(args.splines_dir, bands[k], None, fields[k], thresholds["rules"]) for k in range(len(raw))]
+        with concurrent.futures.ProcessPoolExecutor(8) as pool:
+            ruled = list(pool.map(rule_drawing, jobs, chunksize=4))
+        drawings = {
+            "line_decoder": ([joined_drawing(d, 100.0) for d in decoded], 25.0),
+            "bands_plus_rules": (ruled, 25.0),
+        }
         analyst = [analyst_fronts(args.gml, t, south, reverse=True) for t in times]
-        result[name] = score_all(analyst, joined, 25.0)
+        result[name] = {method: score_all(analyst, drawn, join_km) for method, (drawn, join_km) in drawings.items()}
+        kept[name] = {"analyst": analyst, **{method: drawn for method, (drawn, _) in drawings.items()}}
         if south:
             wrong = [analyst_fronts(args.gml, t, south, reverse=False) for t in times]
-            sides = score_all(wrong, joined, 25.0)
-            result["south_mirrored_without_order_reversal"] = {k: v for k, v in sides.items() if k.startswith("side")}
+            result["south_mirrored_without_order_reversal"] = {
+                method: {k: v for k, v in score_all(wrong, drawn, join_km).items() if k.startswith("side")}
+                for method, (drawn, join_km) in drawings.items()
+            }
     args.out.write_text(json.dumps(result, indent=2))
+    args.out.with_suffix(".pkl").write_bytes(pickle.dumps(kept))  # the drawings, in the northern form, for figures
     print(json.dumps(result, indent=2))
 
 
@@ -178,6 +199,7 @@ def main() -> None:
     parser.add_argument("--gml", type=pathlib.Path)
     parser.add_argument("--model", type=pathlib.Path)
     parser.add_argument("--out", type=pathlib.Path)
+    parser.add_argument("--splines_dir", help="Folder with splines.py from frontfinder-app")
     args = parser.parse_args()
     {"fetch": fetch, "score": score}[args.stage](args)
 
