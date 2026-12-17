@@ -69,3 +69,9 @@ def test_without_a_junction_map_a_branch_stays_one_line() -> None:
     draw(centre, bands, 0, [(20, c) for c in range(20, 50)])
     draw(centre, bands, 0, [(20 + k, 35) for k in range(1, 10)])
     assert len(trace(centre, junctions, arrows, bands).sections) == 1
+
+
+def test_a_single_cell_is_dropped_even_when_min_cells_is_one() -> None:
+    centre, junctions, arrows, bands = blank()
+    draw(centre, bands, 0, [(20, 20)])
+    assert grid_trace.trace(centre, junctions, arrows, bands, GRID_LAT, GRID_LON, min_cells=1).sections == []

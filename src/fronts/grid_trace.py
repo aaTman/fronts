@@ -82,7 +82,7 @@ def trace(
     sections, sides, lines = [], [], []
     for piece in range(1, n_pieces + 1):
         path = longest_path(set(map(tuple, np.argwhere(pieces == piece).tolist())))
-        if len(path) < min_cells:
+        if len(path) < max(min_cells, 2):
             continue
         rows, cols = np.array(path, dtype=float).T
         rows, cols = (
