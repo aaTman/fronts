@@ -263,7 +263,7 @@ def evaluate(cfg: dict, args: argparse.Namespace) -> None:
     }
     rule_f1 = {
         t: gh.summarize(val_analyst, rule_all(val_out, t), 25.0, 100.0, 150.0)["line_f1"]
-        for t in (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5)
+        for t in (0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.3)
     }
     centre_t, junction_t = (float(v) for v in max(grid_f1, key=lambda k: grid_f1[k]).split("_"))
     rule_t = max(rule_f1, key=lambda k: rule_f1[k])
