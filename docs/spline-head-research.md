@@ -353,7 +353,7 @@ triple point inside the area. They were not picked by how well a method did.
 ![Two test analyses over the full area](figures/spline-head/cases_north.png)
 
 *Figure 4. Two test analyses over the full area. Left: the analyst. Middle: band head + rules. Right: the line
-decoder. Grey lines are sea level pressure.*
+decoder. Thin lines over the sea are sea level pressure. Land is beige.*
 
 ![Four analyst triple points](figures/spline-head/cases_triple_points.png)
 

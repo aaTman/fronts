@@ -1,6 +1,8 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["numpy>=2", "scipy>=1.13", "xarray>=2024.9,<2025", "zarr>=2.18,<3", "matplotlib>=3.9"]
+# dependencies = [
+#     "numpy>=2", "scipy>=1.13", "xarray>=2024.9,<2025", "zarr>=2.18,<3", "matplotlib>=3.9", "cartopy>=0.23",
+# ]
 # ///
 """Draw the figures of the spline-head report from the saved prototype results.
 
@@ -13,6 +15,7 @@ Usage:
 """
 
 import argparse
+import functools
 import json
 import pathlib
 import pickle
@@ -23,6 +26,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
+from cartopy import feature  # pyrefly: ignore[missing-import]
 
 from fronts import line_labels
 from fronts import line_scoring as scoring
@@ -34,8 +38,9 @@ MSLP_CHANNEL = 11
 KM_PER_DEGREE = 111.2
 COLD, WARM, OCCLUDED = "#1f5fd0", "#d62f2f", "#7b3fc4"
 INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
+LAND, COAST = "#f1eee6", "#8c8c8c"
 SERIES = ["#257de0", "#f47230", "#00b894"]
-COLUMNS = (("analyst", "Analyst"), ("bands_plus_rules", "Band head + rules"), ("line_decoder", "Line decoder"))
+COLUMNS = (("analyst", "Analyst (truth)"), ("bands_plus_rules", "Band head + rules"), ("line_decoder", "Line decoder"))
 
 
 def to_plot(lon: np.ndarray) -> np.ndarray:
@@ -82,6 +87,37 @@ def draw_front(ax: plt.Axes, front: csb.FrontLine, side: str, size_km: float) ->
         ax.fill(outline[:, 0], outline[:, 1], color=color, linewidth=0, zorder=4)
 
 
+@functools.cache
+def map_lines(category: str, name: str) -> list[np.ndarray]:
+    """Return the lines of a Natural Earth 50m layer as (longitude, latitude) arrays. Polygons give their rings."""
+    lines = []
+    for shape in feature.NaturalEarthFeature(category, name, "50m").geometries():
+        for part in getattr(shape, "geoms", [shape]):
+            rings = [part.exterior, *part.interiors] if part.geom_type == "Polygon" else [part]
+            lines += [np.asarray(ring.coords)[:, :2] for ring in rings]
+    return lines
+
+
+def draw_land(ax: plt.Axes) -> None:
+    """Draw land, coastlines, country borders, and state lines under the fronts.
+
+    The maps use longitudes of 0 to 360, so every shape is drawn twice: as stored and shifted by 360 degrees.
+    """
+    layers = (
+        ("physical", "land", None, 0.0),
+        ("physical", "coastline", COAST, 0.6),
+        ("cultural", "admin_0_boundary_lines_land", COAST, 0.5),
+        ("cultural", "admin_1_states_provinces_lines", "#b5b5b5", 0.3),
+    )
+    for category, name, color, width in layers:
+        for line in map_lines(category, name):
+            for shift in (0.0, 360.0):
+                if color is None:
+                    ax.fill(line[:, 0] + shift, line[:, 1], color=LAND, linewidth=0, zorder=0)
+                else:
+                    ax.plot(line[:, 0] + shift, line[:, 1], color=color, linewidth=width, zorder=1)
+
+
 def mirrored_back(drawing: scoring.Drawing) -> scoring.Drawing:
     """Mirror a drawing from the northern form back to the south. The point order is reversed again."""
     sections = [csb.FrontLine(f.front_type, f.lon[::-1], -f.lat[::-1]) for f in drawing.sections]
@@ -113,7 +149,8 @@ def map_rows(
         west, east, south, north = extents[r]
         for c, (key, name) in enumerate(COLUMNS):
             ax = axes[r, c]
-            ax.contour(lon, lat, mslp / 100.0, levels=np.arange(940, 1064, 8), colors="#c9c9c9", linewidths=0.5)
+            draw_land(ax)
+            ax.contour(lon, lat, mslp / 100.0, levels=np.arange(940, 1064, 8), colors="#b9c4d4", linewidths=0.5)
             for front, side in zip(drawings[key].sections, drawings[key].sides, strict=True):
                 draw_front(ax, front, side, size_km)
             if marks:
@@ -130,7 +167,7 @@ def map_rows(
         plt.Line2D([], [], color=WARM, linewidth=2, marker="o", markersize=8),
         plt.Line2D([], [], color=OCCLUDED, linewidth=2, marker="^", markersize=8),
         plt.Line2D([], [], color=WARM, gapcolor=COLD, linewidth=2, dashes=(2.5, 2.5)),
-        plt.Line2D([], [], color="#c9c9c9", linewidth=1),
+        plt.Line2D([], [], color="#b9c4d4", linewidth=1),
     ]
     names = [
         "Cold front (triangles)",
