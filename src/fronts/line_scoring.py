@@ -96,9 +96,12 @@ def score(
         if np.isfinite(agreement):
             counts[f"side_{section.front_type}_hit"] += agreement * len(lon)
             counts[f"side_{section.front_type}_all"] += len(lon)
+    # Drawn lines can have few points. Arms are counted on closely spaced points, so a line that passes a
+    # junction between two of its points still counts.
+    dense_lines = [line_labels.resample(lon, lat, 25.0) for lon, lat in drawing.lines if len(lon) >= 2]
     for junction in analyst_junctions:
         name = "triple_point" if line_labels.junction_kind(junction, analyst) == "CF+OF+WF" else "other_junction"
-        arms = line_labels.arms_at(junction.lon, junction.lat, drawing.lines, junction_radius_km)
+        arms = line_labels.arms_at(junction.lon, junction.lat, dense_lines, junction_radius_km)
         near = line_labels.haversine_km(junction.lon, junction.lat, d_lon, d_lat) <= 2 * junction_radius_km
         typed = {TYPES[int(k)] for k in d_type[near]} >= {analyst[i].front_type for i, _ in junction.ends}
         counts[f"{name}_all"] += 1

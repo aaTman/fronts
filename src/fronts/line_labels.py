@@ -70,7 +70,8 @@ def left_normals(lon: np.ndarray, lat: np.ndarray) -> tuple[np.ndarray, np.ndarr
     east = np.gradient(lon) * np.cos(np.radians(lat))
     north = np.gradient(lat)
     length = np.hypot(east, north)
-    return -north / length, east / length
+    with np.errstate(invalid="ignore"):
+        return -north / length, east / length
 
 
 def offset_points(
@@ -157,7 +158,7 @@ def leftward_motion_km(front: FrontLine, later: list[FrontLine], max_km: float, 
     later_lat = np.concatenate([d[1] for d in dense])
     dist = haversine_km(lon[:, None], lat[:, None], later_lon[None, :], later_lat[None, :])
     nearest = dist.argmin(axis=1)
-    close = dist.min(axis=1) <= max_km
+    close = (dist.min(axis=1) <= max_km) & np.isfinite(east)
     if not close.any():
         return float("nan")
     dlon = (later_lon[nearest] - lon + 180.0) % 360.0 - 180.0
@@ -289,7 +290,8 @@ def side_agreement(
         lat: Latitudes of the drawn line, in order.
         side: "left" or "right": the side of the drawn line its symbols are on.
         analyst: Analyst fronts to compare with. Pass only fronts of the drawn line's type.
-        max_km: Points farther than this from every analyst front are not counted.
+        max_km: Points farther than this from every analyst front are not counted. Points with no direction
+            (a drawn line of zero length) are not counted.
 
     Returns:
         Share of the counted points whose symbols face the analyst's side, or NaN if no point is counted.
@@ -304,7 +306,7 @@ def side_agreement(
     east, north = left_normals(lon, lat)
     dist = haversine_km(lon[:, None], lat[:, None], ref_lon[None, :], ref_lat[None, :])
     nearest = dist.argmin(axis=1)
-    close = dist.min(axis=1) <= max_km
+    close = (dist.min(axis=1) <= max_km) & np.isfinite(east)
     if not close.any():
         return float("nan")
     return float(((sign * (east * ref_east[nearest] + north * ref_north[nearest])) > 0)[close].mean())

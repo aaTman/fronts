@@ -59,3 +59,19 @@ def test_total_adds_the_counts_of_many_analyses() -> None:
     total = line_scoring.total([{"a_hit": 1.0, "a_all": 2.0}, {"a_hit": 0.5, "a_all": 2.0}])
     assert total == {"a_hit": 1.5, "a_all": 4.0}
     assert line_scoring.ratios(total) == {"a": pytest.approx(0.375)}
+
+
+def test_score_counts_a_sparse_line_that_passes_through_a_triple_point() -> None:
+    # One drawn line runs from the occluded front into the cold front with no point near the triple point.
+    through = line("CF", [(-88.7, 45.3), (-94.8, 26.4)])
+    analyst = [line("OF", [(-88.7, 45.3), (-91.75, 35.85)]), line("WF", [(-91.75, 35.85), (-82.0, 33.0)])]
+    analyst.append(line("CF", [(-91.75, 35.85), (-94.8, 26.4)]))
+    drawn = [through, analyst[1]]
+    scores = line_scoring.ratios(line_scoring.score(analyst, drawing_of(drawn)))
+    assert scores["triple_point"] == 1.0
+
+
+def test_score_skips_the_side_of_a_drawn_line_that_is_one_point() -> None:
+    dot = line("CF", [(-84.1, 42.4), (-84.1, 42.4)])
+    counts = line_scoring.score(CYCLONE, drawing_of([dot]))
+    assert counts.get("side_CF_all", 0.0) == 0.0
