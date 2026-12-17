@@ -10,7 +10,8 @@ The cases are picked by a fixed rule, not by how well a method did: test analyse
 that have an analyst triple point (cold, warm and occluded front meeting) inside the area.
 
 Usage:
-    PYTHONPATH=src uv run scripts/grid_heads/figures_v202.py --drawings out/v202_heads/drawings.pkl --out out/v202_heads/figures
+    PYTHONPATH=src uv run scripts/grid_heads/figures_v202.py --drawings out/v202_heads/drawings.pkl \
+        --out out/v202_heads/figures
 """
 
 import argparse
