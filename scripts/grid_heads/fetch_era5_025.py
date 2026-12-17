@@ -6,6 +6,8 @@
 #     "gcsfs>=2024.9",
 #     "dask",
 #     "numpy>=2",
+#     "scipy>=1.13",
+#     "scikit-image>=0.24",
 #     "arraylake",
 # ]
 # ///
