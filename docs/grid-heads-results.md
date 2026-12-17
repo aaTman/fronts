@@ -5,9 +5,9 @@
 We added three small grid outputs (a thin centerline, a junction map, and symbol-side arrows) to the frozen FrontFinder
 v2.0.2 and traced them into front lines. On 729 test analyses from 2019, the heads score a line F1 of 0.27, against 0.13
 for the rule step on v2.0.2's own bands (100 km match distance). Symbol side is right for cold fronts (93%) and
-stationary fronts (88%), but warm and occluded fronts are poor, and the heads find almost no triple points (1.4%).
-The heads do not yet reach the goal of the card. The Southern Hemisphere check was not run on v2.0.2. Open risks: v2.0.2's
-class probabilities are soft on these inputs, and both methods may be limited by that (section 4).
+stationary fronts (88%), but warm and occluded fronts are poor, and the heads find almost no triple points (1.4%), so
+the goal of the card is not met. Open risks: v2.0.2's class probabilities are soft on these inputs, and the
+Southern Hemisphere check was not run (section 4).
 
 ## Appendix A: Full Draft
 

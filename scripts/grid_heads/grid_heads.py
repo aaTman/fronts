@@ -264,7 +264,8 @@ def evaluate(args: argparse.Namespace) -> None:
     data = load_split(args, device)
     backbone, _ = load_model(args.backbone)
     model = Heads(backbone).to(device)
-    model.load_state_dict(torch.load(args.out / "heads.pt", map_location=device)["heads"], strict=False)
+    loaded = model.load_state_dict(torch.load(args.out / "heads.pt", map_location=device)["heads"], strict=False)
+    assert not loaded.unexpected_keys and all(k.startswith("backbone.") for k in loaded.missing_keys), loaded
     model.eval()
     saved = pickle.loads((args.backbone / "drawings.pkl").read_bytes())
     bulletins = load_bulletins(args.csb, [VAL_YEAR, TEST_YEAR])

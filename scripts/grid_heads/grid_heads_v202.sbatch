@@ -11,7 +11,7 @@
 #SBATCH --error=/ourdisk/hpc/ai2es/tman/logs/grid_heads_v202_%j_err.txt
 
 # Targets, training and scoring of the three grid heads on the frozen FrontFinder v2.0.2. Submit from the repo root
-# on branch feature/grid-heads-oscer, after `check` has passed (docs/grid-heads-oscer.md):
+# on branch feature/grid-heads, after `check` has passed (docs/grid-heads-oscer.md):
 #
 #     sbatch scripts/grid_heads/grid_heads_v202.sbatch
 #
@@ -35,7 +35,7 @@ stage() {
     fi
 }
 
-stage targets "$OUT/arrows.npy"
+stage targets "$OUT/arrows_test.npy"
 stage train "$OUT/train_log.json"
 stage evaluate "$OUT/metrics.json"
 echo "==== $(date -u +%FT%TZ) :: done. Scores: $OUT/metrics.json"

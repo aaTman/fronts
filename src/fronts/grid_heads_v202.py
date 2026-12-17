@@ -7,7 +7,8 @@ its first layer. The recipe below was read off that layer's scale and offset (se
 
 import collections
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 import numpy as np
 import xarray as xr
@@ -98,7 +99,7 @@ def summarize(
     return scores
 
 
-def load_v202(path: str):
+def load_v202(path: str) -> Any:
     """Load the v2.0.2 network on any Keras 3 backend.
 
     The file stores a ``fronts>SharedTargetModel``. Training code of that class is not needed to run the network, so
@@ -117,7 +118,7 @@ def load_v202(path: str):
     return keras.models.load_model(path, compile=False, custom_objects={"SharedTargetModel": SharedTargetModel})
 
 
-def build_model(path: str):
+def build_model(path: str) -> tuple[Any, Any]:
     """Build the head model on the frozen v2.0.2.
 
     Args:
@@ -140,7 +141,7 @@ def build_model(path: str):
     features, probs = frozen(x_in, training=False)
     shared = layers.Conv2D(64, 3, padding="same", activation="gelu")(layers.Concatenate()([features, probs]))
 
-    def head(out: int, name: str):
+    def head(out: int, name: str) -> Any:
         y = layers.Conv2D(64, 3, padding="same", activation="gelu")(shared)
         y = layers.Conv2D(64, 3, padding="same", activation="gelu")(y)
         return layers.Conv2D(out, 1, name=name)(y)
@@ -150,10 +151,10 @@ def build_model(path: str):
     return keras.Model(x_in, [*outputs, probs]), keras.Model(x_in, outputs)
 
 
-def weighted_bce(pos_weight: float):
+def weighted_bce(pos_weight: float) -> Callable[[Any, Any], Any]:
     """Return a loss: cross entropy on logits, with positive cells weighted up (lines are sparse)."""
 
-    def loss(y_true, y_pred):
+    def loss(y_true: Any, y_pred: Any) -> Any:
         from keras import ops
 
         y_true = ops.cast(y_true, "float32")
@@ -166,7 +167,7 @@ centre_loss = weighted_bce(20.0)
 junction_loss = weighted_bce(50.0)
 
 
-def arrow_loss(y_true, y_pred):
+def arrow_loss(y_true: Any, y_pred: Any) -> Any:
     """One minus the cosine between target and predicted arrows, averaged over the cells that have a target arrow."""
     from keras import ops
 

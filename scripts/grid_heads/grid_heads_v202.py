@@ -24,6 +24,7 @@ import pickle
 import sys
 import time
 from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import xarray as xr
@@ -50,13 +51,10 @@ def split_times(cfg: dict) -> dict[str, np.ndarray]:
     """Return the times of the train, validation and test splits."""
     if cfg["source"] == "npy":
         return {s: np.load(pathlib.Path(cfg["npy_dir"]) / f"times_{s}.npy").astype("datetime64[h]") for s in SPLITS}
-    from fronts import utils
-
     ds = open_icechunk(cfg)
     times = np.array(sorted(set(ds.time.values.astype("datetime64[h]")) & set(label_files(cfg))))
     times = times[times.astype(int) % 6 == 0]
     years = times.astype("datetime64[Y]").astype(int) + 1970
-    del utils
     return {
         "train": times[~np.isin(years, [cfg["val_year"], cfg["test_year"]])],
         "val": times[years == cfg["val_year"]],
@@ -97,7 +95,7 @@ def label_files(cfg: dict) -> dict[np.datetime64, pathlib.Path]:
     files = {}
     for path in sorted(pathlib.Path(cfg["labels"]["path"]).rglob("*.xml")):
         try:
-            files[pgen.valid_time(path.name)] = path
+            files[np.datetime64(pgen.valid_time(path.name), "h")] = path
         except ValueError:
             continue
     return files
@@ -218,7 +216,9 @@ def train(cfg: dict, args: argparse.Namespace) -> None:
     )
 
 
-def predict(model, read: Callable, times: np.ndarray, batch: int) -> tuple[np.ndarray, ...]:
+def predict(
+    model: Any, read: Callable[[np.ndarray], np.ndarray], times: np.ndarray, batch: int
+) -> tuple[np.ndarray, ...]:
     """Run the head model. Returns bands (type, lat, lon), centerline, junction and arrow maps, and 850 hPa fields."""
     bands, centre, junction, arrow, fields = [], [], [], [], []
     for i in range(0, len(times), batch):
@@ -259,11 +259,11 @@ def evaluate(cfg: dict, args: argparse.Namespace) -> None:
     grid_f1 = {
         f"{c}_{j}": gh.summarize(val_analyst, trace_all(val_out, c, j), 25.0, 100.0, 150.0)["line_f1"]
         for c in (0.1, 0.2, 0.3, 0.4, 0.5)
-        for j in (0.1, 0.3, 0.5, 0.7)
+        for j in (0.1, 0.3, 0.5, 0.7, 0.85)
     }
     rule_f1 = {
         t: gh.summarize(val_analyst, rule_all(val_out, t), 25.0, 100.0, 150.0)["line_f1"]
-        for t in (0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.3)
+        for t in (0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2)
     }
     centre_t, junction_t = (float(v) for v in max(grid_f1, key=lambda k: grid_f1[k]).split("_"))
     rule_t = max(rule_f1, key=lambda k: rule_f1[k])

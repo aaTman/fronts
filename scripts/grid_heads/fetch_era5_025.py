@@ -90,10 +90,10 @@ def main() -> None:
     with concurrent.futures.ProcessPoolExecutor(args.workers, initializer=open_source) as pool:
         for name, split_times in splits.items():
             times = split_times[: args.limit]
-            np.save(args.out / f"times_{name}.npy", times)
             path = args.out / f"inputs_{name}.npy"
             if path.exists():
                 continue
+            np.save(args.out / f"times_{name}.npy", times)
             shape = (len(times), 128, 288, len(gh.channel_names()))
             out = np.lib.format.open_memmap(args.out / f"{name}.partial.npy", mode="w+", dtype=np.float32, shape=shape)
             for done, (index, x) in enumerate(pool.map(read_time, list(enumerate(times)), chunksize=2)):

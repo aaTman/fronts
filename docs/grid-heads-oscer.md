@@ -3,11 +3,11 @@
 ## Summary
 
 This package trains three small grid outputs (centerline, junction map, symbol-side arrows) on the frozen FrontFinder
-v2.0.2 network, then scores the lines they make against the rule step in use today. It has not run yet. It was written
-without TensorFlow or OSCER access, so the `check` stage below must pass before you submit the job. Four paths in
-`configs/grid_heads_v202.yaml` are guesses and need your confirmation. The same method already ran on a small stand-in
-network on the Spark, and the scores of this run are made to compare with it. Open risks: the 27-channel input recipe
-was inferred from the model, and the Keras version on OSCER may not read a file saved by Keras 3.14.1.
+v2.0.2 network, then scores the lines they make against the rule step in use today. The same code already ran on the
+Spark (Keras 3 on JAX, 0.25 degree WeatherBench2 inputs), and its scores are in `docs/grid-heads-results.md`. It has not
+run on OSCER, so run the `check` stage first, and confirm the paths marked `CONFIRM` in `configs/grid_heads_v202.yaml`.
+Open risks: the 27-channel recipe was inferred from the model, and the TensorFlow of the `schooner` environment may not
+read a file saved by Keras 3.14.1.
 
 ## Appendix A: Full Draft
 
@@ -19,7 +19,7 @@ Run these on OSCER in bash. Replace `~/fronts` with your fronts clone.
 ssh tman@sooner.oscer.ou.edu
 cd ~/fronts
 git fetch origin
-git switch feature/grid-heads-oscer
+git switch feature/grid-heads
 pixi install -e schooner
 ```
 
@@ -76,7 +76,7 @@ the same fields, so the two files compare side by side.
 | Stage | What happens | Output |
 | --- | --- | --- |
 | `check` | Loads v2.0.2. Reads inputs at 12 times from 3 years. Tests that the model's own rescaling maps each channel into 0 to 1 | A log line `recipe ok` |
-| `targets` | Reads the analyst XML files. Draws a one-cell centerline, a junction map (triple point, other join, free end), and a unit arrow that points to the symbol side, on the 0.25 degree CONUS grid | `times.npy`, `centre.npy`, `junctions.npy`, `arrows.npy` |
+| `targets` | Reads the analyst XML files. Draws a one-cell centerline, a junction map (triple point, other join, free end), and a unit arrow that points to the symbol side, on the 0.25 degree CONUS grid | `times_<split>.npy`, `centre_<split>.npy`, `junctions_<split>.npy`, `arrows_<split>.npy` for each split |
 | `train` | Freezes v2.0.2. Trains three small convolution heads on its last decoder features and its class probabilities. Keeps the weights with the lowest validation loss | `heads.weights.h5`, `train_log.json` |
 | `evaluate` | Traces the heads into lines with `fronts.grid_trace`. Scores them on the test year. Tunes the thresholds on the validation year | `metrics.json`, `drawings.pkl` |
 
@@ -115,8 +115,9 @@ Risks:
 - **Keras version.** v2.0.2 was saved by Keras 3.14.1. The `schooner` environment pins TensorFlow below 2.19. That may
   bring an older Keras that cannot read the file. The `check` stage prints the Keras version. If loading fails, tell
   the agent the version and the error.
-- **Untested code.** The Keras code of the heads and the training loop has not run. Only the helper functions have
-  tests. Expect to fix small errors in the first run.
+- **TensorFlow path not run.** The code ran on Keras 3 with JAX on the Spark. It has not run with TensorFlow, which
+  the `schooner` environment uses. The loss and head code use only `keras.ops`, so it should carry over. Expect to fix
+  small errors in the first run.
 - **Years v2.0.2 saw.** v2.0.2 drew sharper bands on the years it trained on than it will on new years. The heads
   train on those same years. Scores on 2019 show how much this matters. If 2019 is a training year of v2.0.2, say so,
   because then the test is too easy.
