@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A line-drawing head for FrontFinder: the network and what it draws</title>
+<style>
+  :root { --ink: #191919; --muted: #666666; --rule: #e6e6e6; --blue: #257de0; --wash: #f6f8fb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ffffff; color: var(--ink); font: 16px/1.55 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 80px; }
+  h1 { font-size: 28px; line-height: 1.25; margin: 0 0 8px; }
+  h2 { font-size: 22px; margin: 56px 0 12px; padding-top: 20px; border-top: 1px solid var(--rule); }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p, li { max-width: 78ch; }
+  .lede { color: var(--muted); margin: 0 0 24px; }
+  .summary { background: var(--wash); border-left: 4px solid var(--blue); padding: 16px 20px; border-radius: 4px; }
+  .summary p { margin: 0; }
+  figure { margin: 20px 0 8px; }
+  figure img { width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 6px; background: #ffffff; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  table { border-collapse: collapse; margin: 12px 0 20px; font-size: 15px; }
+  th, td { text-align: left; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: #f3f3f3; padding: 1px 5px; border-radius: 3px; }
+  .key { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 20px; max-width: 78ch; }
+  .key b { white-space: nowrap; }
+  .cold { color: #1f5fd0; } .warm { color: #d62f2f; } .occl { color: #7b3fc4; }
+  nav { font-size: 15px; margin: 20px 0 0; }
+  nav a { color: var(--blue); text-decoration: none; margin-right: 18px; white-space: nowrap; }
+  nav a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<main>
+<h1>A line-drawing head for FrontFinder: the network and what it draws</h1>
+<p class="lede">Pictures and plain explanations for the research report <code>docs/spline-head-research.md</code>.</p>
+
+<h2 style="border-top: 0; margin-top: 24px; padding-top: 0;">Summary</h2>
+<div class="summary">
+<p>This page shows the test network that draws front lines, and what its lines look like. One backbone feeds two
+paths: probability bands that the current rules turn into lines, and a line decoder that writes lines directly. The
+band path draws cleaner lines today, and the line decoder finds more triple points but draws many false ones. The
+mirror rule for the Southern Hemisphere works, and band maps like FrontFinder's help the decoder a little. The test
+network is small and each test ran once, so the numbers show a direction, not final skill.</p>
+</div>
+
+<nav>
+<a href="#read">How to read the maps</a>
+<a href="#network">The network</a>
+<a href="#maps">What it draws</a>
+<a href="#scores">Scores</a>
+<a href="#junctions">Lost triple points</a>
+<a href="#bands">FrontFinder bands</a>
+<a href="#south">Southern Hemisphere</a>
+<a href="#design">Recommended design</a>
+</nav>
+
+<h2>Appendix A: Full Draft</h2>
+
+<h3 id="read">How to read the maps</h3>
+<div class="key">
+<b class="cold">Blue, triangles</b><span>Cold front.</span>
+<b class="warm">Red, half circles</b><span>Warm front.</span>
+<b class="occl">Purple, both symbols on one side</b><span>Occluded front.</span>
+<b><span class="cold">Blue</span> and <span class="warm">red</span>, symbols on opposite sides</b><span>Stationary front.</span>
+<b>Grey lines</b><span>Sea level pressure, one line for each 8 hPa.</span>
+</div>
+<p>On a moving front, the symbols point the way the front moves. An analyst draws each front as a list of points, and the
+symbols always go on the left of that list. So the order of the points tells you the symbol side.</p>
+<p>A triple point is the place where a cold front, a warm front, and an occluded front meet. The maps mark an
+analyst's triple point with a black circle.</p>
+<p>Every map row has three columns. The left column is the analyst's drawing, which is the target. The middle column
+is the method in use today (band head + rules). The right column is the new line decoder.</p>
+
+<h3 id="network">1. The network</h3>
+<figure>
+<img src="figures/spline-head/architecture.svg" alt="Diagram of the prototype network with a band path and a line decoder path">
+<figcaption>Figure 1. The test network. Blue boxes are learned. The grey box is a fixed set of rules. Dashed boxes
+are used in training only.</figcaption>
+</figure>
+<p><b>One shared backbone.</b> The backbone reads 16 weather fields on a grid, such as temperature, humidity, wind,
+and pressure. It turns them into a feature map: a picture of where front-like patterns are. Two paths read that map.</p>
+<p><b>Upper path: bands, then rules.</b> This is how the viewer makes lines today, at a small scale. The band head
+paints four probability maps, one for each front type. A fixed rule step (<code>splines.py</code>) thins each band to
+a line and fits a smooth curve. It takes the type from the strongest map under the line. It picks the symbol side
+from temperature and wind.</p>
+<p><b>Lower path: the line decoder.</b> This is the new idea. The decoder has 64 slots, called queries. Each query
+can hold one front. A query looks at the feature map and gives two things: a front type (or "no front") and 12
+points in drawing order. The symbols go on the left of that order. No rule is needed.</p>
+<p><b>How the decoder learns.</b> For each training map, the Hungarian method pairs each analyst front with the one
+query that fits it best. This is one-to-one matching. Each paired query is then pushed toward its analyst front: the
+same type and the same points, in the analyst's order. A front that is written backwards counts as wrong. That is how
+the decoder learns the symbol side.</p>
+<p><b>The orange box.</b> In one test we gave the network four band maps as extra input. They stand in for the
+FrontFinder output, which is on OSCER. Section 5 below shows the result.</p>
+
+<h3 id="maps">2. What the outputs look like</h3>
+<p>We picked the cases by a fixed rule: analyses spread evenly through the 2019 test year that have an analyst
+triple point. We did not pick them by how well a method did.</p>
+<figure>
+<img src="figures/spline-head/cases_north.png" alt="Two test analyses over the full area in three columns">
+<figcaption>Figure 2. Two test analyses over the full area (North Pacific, North America, North Atlantic).</figcaption>
+</figure>
+<p><b>Middle column (band head + rules).</b> The lines are smooth and there are about as many as the analyst drew.
+The long fronts are in the right places with the right symbols. Some fronts are missing.</p>
+<p><b>Right column (line decoder).</b> The fronts are in the right regions, and the symbols are mostly on the correct
+side. But the lines are short and ragged, and several queries draw the same front. The decoder draws 38 lines for
+each map. The analyst draws 23.</p>
+<figure>
+<img src="figures/spline-head/cases_triple_points.png" alt="Four triple points zoomed in, three columns">
+<figcaption>Figure 3. Four analyst triple points, zoomed in. The black circle is the analyst's triple point.</figcaption>
+</figure>
+<p><b>Middle column.</b> In rows 2 and 3, one line goes through the circle: the occluded front runs into the cold
+front, and the warm front is missing. In rows 1 and 4, three arms meet at the circle, but one arm has the wrong
+type. This is the weak point of the method in use today.</p>
+<p><b>Right column.</b> Pieces of all three front types are near the circle. But the pieces do not meet, so they do
+not make a clean triple point.</p>
+
+<h3 id="scores">3. The scores</h3>
+<figure>
+<img src="figures/spline-head/prototype_scores.png" alt="Bar charts of prototype scores for three methods">
+<figcaption>Figure 4. Scores on the 2019 test year (1,458 analyses). Green is an upper reference: the rules with the
+analyst's own lines as input.</figcaption>
+</figure>
+<p><b>Lines and junctions (left).</b> Line recall is the share of the analyst's line length that a method found.
+Line precision is the share of drawn line length that is real. The band path is ahead on both. The decoder finds
+more triple points (40% against 20%), but only 12% of the junctions it draws are real.</p>
+<p><b>Right front type (middle).</b> The band path gives the right type more often for three of the four types.</p>
+<p><b>Symbols on the analyst's side (right).</b> Both methods are high. The decoder reaches 87% to 95% with no
+temperature or wind rule. It learned the side from the order of the analyst's points alone.</p>
+<table>
+<tr><th>Score</th><th class="num">Line decoder</th><th class="num">Band head + rules</th><th class="num">Upper reference</th></tr>
+<tr><td>Line F1 (recall and precision together)</td><td class="num">0.42</td><td class="num">0.62</td><td class="num">0.98</td></tr>
+<tr><td>Triple points found</td><td class="num">40%</td><td class="num">20%</td><td class="num">62%</td></tr>
+<tr><td>Drawn junctions that are real</td><td class="num">12%</td><td class="num">28%</td><td class="num">48%</td></tr>
+<tr><td>Lines for each map (analyst: 22.9)</td><td class="num">38.5</td><td class="num">20.9</td><td class="num">21.9</td></tr>
+</table>
+
+<h3 id="junctions">4. Why the method in use today loses triple points</h3>
+<figure>
+<img src="figures/spline-head/oracle.png" alt="Bar charts of the rule step on analyst bands of three widths">
+<figcaption>Figure 5. The rule step with perfect input: the analyst's own fronts, drawn as bands of three widths
+(2019, 730 analyses, 0.25&deg; grid).</figcaption>
+</figure>
+<p>We gave the rule step perfect bands, so every error here comes from the rules alone. The symbol side stays right
+(89% to 98%) for every band width. Triple points do not: the rules find 80% with thin sharp bands, 46% with wider
+bands, and 19% with the widest bands. Real model output is wide. So the loss is in the step from band to line, and
+a better band map alone does not remove it.</p>
+
+<h3 id="bands">5. Does the FrontFinder output help the decoder?</h3>
+<figure>
+<img src="figures/spline-head/band_input.png" alt="Bar charts of the line decoder trained three ways">
+<figcaption>Figure 6. The line decoder trained three ways, 9 epochs each. Each arm ran once.</figcaption>
+</figure>
+<p>Blue is the decoder with weather fields only. Orange adds a band loss: the band head trains together with the
+decoder. Green adds band maps as extra input. Both give a small gain. Line F1 rises from 0.34 to 0.37 and 0.38.
+Triple points found rise from 30% to 34%. The share of real junctions does not change. The gaps are small and each
+arm ran once, so treat them as a hint.</p>
+
+<h3 id="south">6. The Southern Hemisphere</h3>
+<p>Southern fronts are mirror images of northern fronts. We gave the northern network southern weather in the
+northern form: latitudes flipped, and the northward wind negated. Then we flipped its lines back. A mirror swaps
+left and right, so we also reversed the point order of each line. That puts the symbols back on the correct side.</p>
+<figure>
+<img src="figures/spline-head/cases_south.png" alt="Two southern analyses in three columns">
+<figcaption>Figure 7. Two southern analyses from January 2024 (South Pacific, South America, South Atlantic). The
+left column is the TWC analyst. The network never saw southern data.</figcaption>
+</figure>
+<p><b>Middle column.</b> The band path finds the main southern fronts and puts the symbols on the correct side. It
+misses many of the fronts that the analyst drew.</p>
+<p><b>Right column.</b> The decoder draws many short pieces, often where the analyst has no front.</p>
+<figure>
+<img src="figures/spline-head/mirror_bands_plus_rules.png" alt="Bar charts of band head plus rules, north against mirrored south">
+<figcaption>Figure 8. Band head + rules: north (blue) against mirrored south (orange), 76 analyses.</figcaption>
+</figure>
+<figure>
+<img src="figures/spline-head/mirror_line_decoder.png" alt="Bar charts of the line decoder, north against mirrored south">
+<figcaption>Figure 9. The line decoder: north (blue) against mirrored south (orange), same analyses.</figcaption>
+</figure>
+<p><b>The green bars are a control.</b> They show the symbol side when we skip the reversed point order. The side
+falls from about 90% to between 1% and 26%. So the mirror rule needs the reversed order, and the score can see
+the error.</p>
+<p><b>The band path carries to the south.</b> Its symbol side is the same in both hemispheres. Its line score keeps
+64% of the northern value.</p>
+<p><b>The decoder does not.</b> Its line score keeps 37% of the northern value. The likely cause is that each query
+learned a fixed starting place in the north. We did not test that cause.</p>
+<p>Both northern scores here are lower than in section 3. The network learned from WPC lines, and the TWC analysts
+draw in a different style.</p>
+
+<h3 id="design">7. The recommended design</h3>
+<figure>
+<img src="figures/spline-head/recommended.svg" alt="Diagram of the recommended two-stage design on the frozen UNet3+">
+<figcaption>Figure 10. The recommended design. Grey parts exist today. Blue parts are new.</figcaption>
+</figure>
+<p><b>Stage 1.</b> Add three small grid outputs to the frozen FrontFinder model: a thin centerline, a junction map,
+and arrows that point where the symbols point. The rule step traces the centerline and joins lines at the junction
+map. This removes the cause of the lost triple points in section 4. It is the lowest risk, and it carries to the
+south.</p>
+<p><b>Stage 2.</b> Add a line decoder whose queries start on the stage 1 outputs. It gives one type for each line
+and lines that meet by design. Build it only if stage 1 leaves a gap.</p>
+<p>Every stage is scored against the lines in the viewer today, on the same test year, with the same scorer.</p>
+
+<h3>Where the details are</h3>
+<table>
+<tr><th>Item</th><th>Place</th></tr>
+<tr><td>Full report</td><td><code>docs/spline-head-research.md</code></td></tr>
+<tr><td>Figure script</td><td><code>scripts/spline_head/figures.py</code></td></tr>
+<tr><td>Prototype and tests</td><td><code>scripts/spline_head/prototype.py</code>, <code>mirror_check.py</code>, <code>oracle_vectorizer.py</code></td></tr>
+<tr><td>Scorer</td><td><code>src/fronts/line_scoring.py</code></td></tr>
+</table>
+</main>
+</body>
+</html>
