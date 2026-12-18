@@ -1,0 +1,14 @@
+# Grid heads on the frozen FrontFinder v2.0.2, on the Spark (JAX backend). Paths are relative to ~/fronts-spline-head.
+source: npy
+npy_dir: data/v202            # inputs_<split>.npy and times_<split>.npy from scripts/grid_heads/fetch_era5_025.py
+labels:
+  kind: csb                    # raw WPC coded surface bulletins, as in the spline research
+  path: data/csb_raw
+model_path: frontfinder/v2.0.2.keras
+splines_dir: app_splines       # splines.py of frontfinder-app (the rule step in use today)
+coordinates: [25.0, 56.75, 228.0, 299.75]
+epochs: 10
+batch_size: 8
+learning_rate: 0.001
+val_stride: 4
+out_dir: out/v202_heads_r2
