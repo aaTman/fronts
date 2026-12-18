@@ -130,6 +130,7 @@ def map_rows(
     extents: list[tuple[float, float, float, float]],
     size_km: float,
     marks: list[tuple[float, float]] | None = None,
+    facecolor: str = "white",
 ) -> None:
     """Draw one row of three maps for each case: analyst, band head plus rules, line decoder.
 
@@ -140,6 +141,7 @@ def map_rows(
         extents: (west, east, south, north) of each row.
         size_km: Size of the front symbols.
         marks: For each row, an optional (longitude, latitude) to circle, such as an analyst triple point.
+        facecolor: Background color of the figure. A row with no sea level pressure (None) draws no contours.
     """
     shapes = [(n - s) / ((e - w) * np.cos(np.radians((s + n) / 2.0))) for w, e, s, n in extents]
     fig, axes = plt.subplots(
@@ -150,7 +152,8 @@ def map_rows(
         for c, (key, name) in enumerate(COLUMNS):
             ax = axes[r, c]
             draw_land(ax)
-            ax.contour(lon, lat, mslp / 100.0, levels=np.arange(940, 1064, 8), colors="#b9c4d4", linewidths=0.5)
+            if mslp is not None:
+                ax.contour(lon, lat, mslp / 100.0, levels=np.arange(940, 1064, 8), colors="#b9c4d4", linewidths=0.5)
             for front, side in zip(drawings[key].sections, drawings[key].sides, strict=True):
                 draw_front(ax, front, side, size_km)
             if marks:
@@ -176,17 +179,19 @@ def map_rows(
         "Stationary front (both, opposite sides)",
         "Sea level pressure, every 8 hPa",
     ]
+    if all(row[2] is None for row in rows):
+        keys, names = keys[:-1], names[:-1]
     fig.legend(
         keys,
         names,
         loc="lower center",
-        ncol=5,
+        ncol=len(keys),
         frameon=False,
         fontsize=10,
         handlelength=3.0,
     )
     fig.tight_layout(rect=(0, 0.5 / fig.get_figheight(), 1, 1))
-    fig.savefig(path, dpi=120, facecolor="white")
+    fig.savefig(path, dpi=120, facecolor=facecolor)
     plt.close(fig)
 
 
