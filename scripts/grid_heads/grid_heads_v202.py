@@ -137,7 +137,7 @@ def check(cfg: dict, args: argparse.Namespace) -> None:
     x = read(pick)
     ranges = gh.check_normalization(x, scale, offset)
     logger.info("recipe ok on %d times, grid %s, rescaled ranges:\n%s", len(pick), x.shape[1:3], ranges.round(2))
-    probs = np.asarray(model.predict(x[:2], verbose=0)[0])
+    probs = np.asarray(gh.north_first(model).predict(x[:2], verbose=0)[0])
     logger.info("output %s, class probabilities sum to %.3f", probs.shape, float(probs[0, 0, 0].sum()))
 
 

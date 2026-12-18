@@ -118,6 +118,27 @@ def load_v202(path: str) -> Any:
     return keras.models.load_model(path, compile=False, custom_objects={"SharedTargetModel": SharedTargetModel})
 
 
+def north_first(model: Any) -> Any:
+    """Wrap a model that reads latitude north first so it takes south-first data and returns south-first outputs.
+
+    v2.0.2 trained on ERA5 with latitude running from north to south. Our grids run south to north. Without the flip
+    the network sees a mirrored atmosphere, and its front probabilities stay soft.
+
+    Args:
+        model: A Keras model with inputs and outputs shaped (batch, latitude, longitude, channel).
+
+    Returns:
+        A model with the same layers, called with latitude ascending.
+    """
+    import keras
+    from keras import layers
+
+    flip = layers.Lambda(lambda t: t[:, ::-1])
+    x_in = keras.Input(model.input_shape[1:])
+    outputs = model(flip(x_in))
+    return keras.Model(x_in, [flip(o) for o in outputs] if isinstance(outputs, (list, tuple)) else flip(outputs))
+
+
 def build_model(path: str) -> tuple[Any, Any]:
     """Build the head model on the frozen v2.0.2.
 
@@ -134,8 +155,8 @@ def build_model(path: str) -> tuple[Any, Any]:
 
     backbone = load_v202(path)
     backbone.trainable = False
-    frozen = keras.Model(
-        backbone.input, [backbone.get_layer(FEATURE_LAYER).output, backbone.get_layer(BAND_LAYER).output]
+    frozen = north_first(
+        keras.Model(backbone.input, [backbone.get_layer(FEATURE_LAYER).output, backbone.get_layer(BAND_LAYER).output])
     )
     x_in = keras.Input((None, None, len(channel_names())))
     features, probs = frozen(x_in, training=False)

@@ -64,3 +64,15 @@ def test_centerline_loss_weights_missed_line_cells_more_than_false_alarms() -> N
     missed = float(gh.centre_loss(line, np.full((1, 2, 2, 1), -3.0, dtype=np.float32)))
     false_alarm = float(gh.centre_loss(none, np.full((1, 2, 2, 1), 3.0, dtype=np.float32)))
     assert missed > 10 * false_alarm
+
+
+def test_north_first_runs_a_model_that_reads_latitude_north_first_on_south_first_data() -> None:
+    import keras
+    from keras import layers
+
+    inputs = keras.Input((4, 3, 2))
+    north_first_model = keras.Model(inputs, layers.Lambda(lambda t: keras.ops.cumsum(t, axis=1))(inputs))
+    x = np.random.default_rng(0).random((1, 4, 3, 2)).astype("float32")
+    wrapped = gh.north_first(north_first_model)
+    expected = np.cumsum(x[:, ::-1], axis=1)[:, ::-1]
+    np.testing.assert_allclose(np.asarray(wrapped(x)), expected, rtol=1e-5)
