@@ -48,18 +48,23 @@ def open_source() -> None:
     source = xr.open_zarr(SOURCE, chunks=None, storage_options={"token": "anon"}).sortby("latitude")
 
 
-def read_time(job: tuple[int, np.datetime64]) -> tuple[int, np.ndarray]:
-    """Read and derive the 27 channels at one time, shape (latitude, longitude, channel)."""
-    index, when = job
-    needed = ["temperature", "specific_humidity", *gh.LEVEL_VARIABLES[1:-1], *gh.SINGLE_VARIABLES]
-    ds = source[needed].sel(time=when, level=list(gh.LEVELS)).sel(**BOX).load()
+def channels(ds: xr.Dataset) -> np.ndarray:
+    """Build the 27 channels from one time of the source variables, shape (latitude, longitude, channel)."""
     theta_e = derived.DERIVED_VARIABLE_REGISTRY["equivalent_potential_temperature"].compute(
         ds["temperature"], ds["specific_humidity"]
     )
     fields = {"equivalent_potential_temperature": theta_e, **{v: ds[v] for v in gh.LEVEL_VARIABLES[1:]}}
     pieces = [fields[v].sel(level=level).values for level in gh.LEVELS for v in gh.LEVEL_VARIABLES]
     pieces += [ds[v].values for v in gh.SINGLE_VARIABLES]
-    return index, np.stack(pieces, axis=-1).astype(np.float32)
+    return np.stack(pieces, axis=-1).astype(np.float32)
+
+
+def read_time(job: tuple[int, np.datetime64]) -> tuple[int, np.ndarray]:
+    """Read and derive the 27 channels at one time, shape (latitude, longitude, channel)."""
+    index, when = job
+    needed = ["temperature", "specific_humidity", *gh.LEVEL_VARIABLES[1:-1], *gh.SINGLE_VARIABLES]
+    ds = source[needed].sel(time=when, level=list(gh.LEVELS)).sel(**BOX).load()
+    return index, channels(ds)
 
 
 def choose(times: np.ndarray, args: argparse.Namespace) -> dict[str, np.ndarray]:

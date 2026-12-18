@@ -232,6 +232,26 @@ def predict(
     return tuple(np.concatenate(p) for p in (bands, centre, junction, arrow, fields))
 
 
+def trace_drawings(
+    outs: tuple, lat: np.ndarray, lon: np.ndarray, centre_t: float, junction_t: float, min_cells: int
+) -> list[line_scoring.Drawing]:
+    """Trace the lines of the heads (``predict`` output) at one pair of thresholds."""
+    bands, centre, junction, arrow, _ = outs
+    return [
+        grid_trace.trace(c, j, a, b, lat, lon, centre_t, junction_t, min_cells=min_cells)
+        for b, c, j, a in zip(bands, centre, junction, arrow, strict=True)
+    ]
+
+
+def rule_drawings(
+    splines_dir: str, outs: tuple, lat: np.ndarray, lon: np.ndarray, threshold: float, workers: int
+) -> list[line_scoring.Drawing]:
+    """Run the rule step of frontfinder-app on the v2.0.2 bands in ``predict`` output."""
+    jobs = [(splines_dir, b, f, lat, lon, threshold) for b, f in zip(outs[0], outs[4], strict=True)]
+    with concurrent.futures.ProcessPoolExecutor(workers, initializer=os.nice, initargs=(19,)) as pool:
+        return list(pool.map(gh.rule_drawing, jobs, chunksize=4))
+
+
 def evaluate(cfg: dict, args: argparse.Namespace) -> None:
     """Score the heads and the rule step on v2.0.2's bands. Thresholds are tuned on the validation year."""
     out = pathlib.Path(cfg["out_dir"])
@@ -243,16 +263,10 @@ def evaluate(cfg: dict, args: argparse.Namespace) -> None:
     read_fronts = fronts_reader(cfg, np.concatenate(list(times.values())))
 
     def trace_all(outs: tuple, centre_t: float, junction_t: float) -> list[line_scoring.Drawing]:
-        bands, centre, junction, arrow, _ = outs
-        return [
-            grid_trace.trace(c, j, a, b, lat, lon, centre_t, junction_t, min_cells=cfg.get("min_cells", 4))
-            for b, c, j, a in zip(bands, centre, junction, arrow, strict=True)
-        ]
+        return trace_drawings(outs, lat, lon, centre_t, junction_t, cfg.get("min_cells", 4))
 
     def rule_all(outs: tuple, threshold: float) -> list[line_scoring.Drawing]:
-        jobs = [(cfg["splines_dir"], b, f, lat, lon, threshold) for b, f in zip(outs[0], outs[4], strict=True)]
-        with concurrent.futures.ProcessPoolExecutor(args.workers, initializer=os.nice, initargs=(19,)) as pool:
-            return list(pool.map(gh.rule_drawing, jobs, chunksize=4))
+        return rule_drawings(cfg["splines_dir"], outs, lat, lon, threshold, args.workers)
 
     val = times["val"][:: cfg.get("val_stride", 4)]
     val_out, val_analyst = predict(full, read, val, cfg["batch_size"]), [read_fronts(t) for t in val]
